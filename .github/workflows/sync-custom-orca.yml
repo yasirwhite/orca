@@ -1,0 +1,50 @@
+name: Sync Orca upstream
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 10 * * *'
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+concurrency:
+  group: orca-upstream-sync
+  cancel-in-progress: false
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: custom-orca
+          fetch-depth: 0
+      - name: Prepare upstream merge
+        id: merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git remote add orca-upstream https://github.com/stablyai/orca.git
+          git fetch --no-tags orca-upstream main
+          if git merge-base --is-ancestor FETCH_HEAD HEAD; then
+            echo 'Orca is already up to date.'
+            exit 0
+          fi
+          upstream=$(git rev-parse FETCH_HEAD)
+          git switch -C automation/orca-upstream-sync
+          if ! git merge --no-edit FETCH_HEAD; then
+            git merge --abort || true
+            title='Orca upstream sync needs conflict resolution'
+            existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "in:title $title" --json number --jq '.[0].number // empty')
+            if [ -z "$existing" ]; then
+              gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "The scheduled merge of upstream Orca $upstream into custom-orca has conflicts. Resolve the merge manually, preserving the custom features. Workflow run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            fi
+            exit 1
+          fi
+          git push --force-with-lease origin HEAD:refs/heads/automation/orca-upstream-sync
+          existing=$(gh pr list --repo "$GITHUB_REPOSITORY" --base custom-orca --head automation/orca-upstream-sync --state open --json number --jq '.[0].number // empty')
+          if [ -z "$existing" ]; then
+            gh pr create --repo "$GITHUB_REPOSITORY" --base custom-orca --head automation/orca-upstream-sync --title 'Sync upstream Orca' --body "Merge upstream Orca $upstream into the custom branch. Review and test the custom features before merging. Workflow run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          fi
