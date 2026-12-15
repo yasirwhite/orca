@@ -40,6 +40,23 @@ it('titles a compact chip from the sections it already derived', () => {
   expect(usageSections.getStatusBarUsageSections).toHaveBeenCalledTimes(1)
 })
 
+it('describes a Claude API key as an account type in the status bar and on hover', () => {
+  const apiKey: ProviderRateLimits = {
+    provider: 'claude',
+    status: 'unavailable',
+    session: null,
+    weekly: null,
+    updatedAt: 1,
+    error: 'No subscription plan — API key billing',
+    usageMetadata: { apiKeyBilling: true }
+  }
+  const { container, getByText } = render(
+    <ProviderSegment p={apiKey} mode="compact" display="used" />
+  )
+  expect(getByText('API key')).toBeTruthy()
+  expect(chipTitle(container)).toBe('Claude: API key')
+})
+
 it('builds no tooltip for an off-layout measuring chip', () => {
   const { container } = render(
     <ProviderSegment p={FABLE} mode="compact" display="used" measuring countdownActive={false} />

@@ -156,10 +156,14 @@ export function onwardAdapterMethods(
       }
     }
     const id = hostSelectionId(provider, s)
-    const accounts = provider === 'claude' ? s.claudeManagedAccounts : s.codexManagedAccounts
+    const allAccounts = provider === 'claude' ? s.claudeManagedAccounts : s.codexManagedAccounts
+    const accounts = allAccounts?.filter((account) => account.authMethod !== 'api-key')
+    const selected = accounts?.find((account) => account.id === id)
     return {
-      id,
-      authAt: accounts?.find((a) => a.id === id)?.lastAuthenticatedAt ?? 0,
+      id: allAccounts?.some((account) => account.id === id && account.authMethod === 'api-key')
+        ? undefined
+        : id,
+      authAt: selected?.lastAuthenticatedAt ?? 0,
       count: accounts?.length ?? 0
     }
   }

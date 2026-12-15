@@ -1,3 +1,4 @@
+import type { DirectClaudeProcess } from '../../providers/pty/direct-claude-process'
 import type { DaemonLaunchNote } from '../protocol/daemon-launch-note-protocol'
 import type { StartupCommandDelivery } from '../../../shared/agent-launch/startup/codex-startup-delivery'
 import type { TuiAgent } from '../../../shared/agent-launch/catalog/tui-agent'
@@ -20,6 +21,7 @@ export type CreateOrAttachOptions = {
   env?: Record<string, string>
   envToDelete?: string[]
   command?: string
+  directProcess?: DirectClaudeProcess
   startupNotice?: string
   startupCommandDelivery?: StartupCommandDelivery
   launchAgent?: TuiAgent

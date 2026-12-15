@@ -32,7 +32,8 @@ export function renderCodexAccountRow(
   model: AccountsPaneSectionModel,
   t: Translate = translate,
   intlLocale?: string,
-  orderHandle?: React.ReactNode
+  orderHandle?: React.ReactNode,
+  onReplaceApiKey?: () => void
 ): React.JSX.Element {
   const {
     accountRuntime,
@@ -59,24 +60,27 @@ export function renderCodexAccountRow(
     accountRuntime,
     accountVisibilityOptions
   )
+  const isApiKey = account.authMethod === 'api-key'
   // Desktop rate-limit polls cannot describe remote-owned account auth.
-  const accountAuthWarning = isRemoteAccountScope
-    ? null
-    : getCodexAccountAuthWarning({
-        limits: codexRateLimits,
-        target: codexRateLimitTarget,
-        runtime: accountRuntime,
-        activeAccountId: activeCodexAccountId,
-        accountId: account.id
-      })
+  const accountAuthWarning =
+    isRemoteAccountScope || isApiKey
+      ? null
+      : getCodexAccountAuthWarning({
+          limits: codexRateLimits,
+          target: codexRateLimitTarget,
+          runtime: accountRuntime,
+          activeAccountId: activeCodexAccountId,
+          accountId: account.id
+        })
   const needsReauthentication = Boolean(accountAuthWarning)
   const accountRuntimeView = getProviderAccountRuntime(account)
   const pauseControl = accountRuntimeView.runtime === 'host' ? model.pausedAccounts : undefined
   const isPaused = pauseControl?.isPaused('codex', account.id) === true
   const accountDetail = getCodexAccountDisplayDetail(account, codexAccounts.accounts)
-  const observedReading = needsReauthentication
-    ? null
-    : getObservedAccountUsage(codexAccountUsage, { accountId: account.id, ...accountRuntimeView })
+  const observedReading =
+    needsReauthentication || isApiKey
+      ? null
+      : getObservedAccountUsage(codexAccountUsage, { accountId: account.id, ...accountRuntimeView })
   const rowNeedsSignIn =
     needsReauthentication ||
     (observedReading !== null &&
@@ -105,7 +109,7 @@ export function renderCodexAccountRow(
     })
   )
   const resetAction =
-    codexReset && (canOfferResetHere || isResetRedeemingHere || isResetFailedHere)
+    !isApiKey && codexReset && (canOfferResetHere || isResetRedeemingHere || isResetFailedHere)
       ? {
           canRedeem: canOfferResetHere,
           creditCount: codexReset.creditCount,
@@ -125,7 +129,7 @@ export function renderCodexAccountRow(
   const subtitle = joinAccountDetails([
     account.displayName ? account.email : null,
     accountDetail,
-    plan,
+    isApiKey ? t('accounts.codex.apiKey.billing', 'API billing') : plan,
     needsReauthentication
       ? t(
           'auto.components.settings.AccountsPane.3d245ef7d9',
@@ -226,7 +230,7 @@ export function renderCodexAccountRow(
         </>
       }
       usage={
-        rowNeedsSignIn ? undefined : (
+        rowNeedsSignIn || isApiKey ? undefined : (
           <AccountCardUsage
             provider="codex"
             reading={reading}
@@ -280,17 +284,26 @@ export function renderCodexAccountRow(
               onRename: () => setRenameTarget(renameTargetFor('codex', account, accountRuntimeView))
             }}
             signInAgain={
-              rowNeedsSignIn
-                ? undefined
-                : {
-                    label: signInAgainLabel,
-                    disabled: isBusy,
-                    pending: isReauthing,
-                    onSignInAgain: () => void reauthenticate()
-                  }
+              isApiKey
+                ? onReplaceApiKey
+                  ? {
+                      label: t('accounts.codex.apiKey.replace', 'Replace API key'),
+                      disabled: isBusy,
+                      pending: false,
+                      onSignInAgain: onReplaceApiKey
+                    }
+                  : undefined
+                : rowNeedsSignIn
+                  ? undefined
+                  : {
+                      label: signInAgainLabel,
+                      disabled: isBusy,
+                      pending: isReauthing,
+                      onSignInAgain: () => void reauthenticate()
+                    }
             }
             pause={
-              pauseControl
+              pauseControl && !isApiKey
                 ? {
                     paused: isPaused,
                     disabled: isRemoving,

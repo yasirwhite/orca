@@ -41,6 +41,7 @@ import { HostAccountLaunchEnvState } from './host-account-launch-env-state'
 import { subscribeRuntimeAccountChanges } from './runtime-account-change-subscription'
 import type { AccountUsageUpdate } from '../../../../shared/agent-usage/rate-limits/rate-limit-usage-updates'
 import {
+  claudeSelectionTouchesApiKey,
   readRuntimeAccountsSnapshot,
   readStreamDataAccountsSnapshot,
   type RuntimeAccountsStreamSnapshot
@@ -216,10 +217,15 @@ export class RuntimeAccountController {
     const target: ClaudeAccountSelectionTarget = account
       ? getClaudeSelectionTargetForAccount(account)
       : { runtime: 'host' }
+    const beforeId = getSelectedClaudeAccountIdInState(before, target)
+    const afterId = getSelectedClaudeAccountIdInState(after, target)
+    if (claudeSelectionTouchesApiKey(after, beforeId, afterId)) {
+      return after
+    }
     const runningSessions = await this.onClaudeAccountSelected({
       target,
-      before: { state: before, accountId: getSelectedClaudeAccountIdInState(before, target) },
-      after: { state: after, accountId: getSelectedClaudeAccountIdInState(after, target) },
+      before: { state: before, accountId: beforeId },
+      after: { state: after, accountId: afterId },
       ...(options.runningSessions ? { runningSessions: options.runningSessions } : {}),
       ...(options.answersAsk ? { answersAskFor: accountId } : {}),
       ...(options.answersAsk && options.answersAskId ? { answersAskId: options.answersAskId } : {})

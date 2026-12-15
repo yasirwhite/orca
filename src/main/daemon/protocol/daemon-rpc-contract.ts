@@ -1,3 +1,4 @@
+import type { DirectClaudeProcess } from '../../providers/pty/direct-claude-process'
 import type { HostedProviderRequest } from './daemon-provider-process-protocol'
 import type { ProviderRelayRequest } from './daemon-provider-relay-protocol'
 import type { ToolRelayFrontRequest } from './daemon-tool-relay-front-protocol'
@@ -47,6 +48,7 @@ export type CreateOrAttachRequest = {
     env?: Record<string, string>
     envToDelete?: string[]
     command?: string
+    directProcess?: DirectClaudeProcess
     /** Optional; an old daemon ignores it. */
     startupNotice?: string
     startupCommandDelivery?: StartupCommandDelivery

@@ -2830,6 +2830,9 @@
       },
       "signedInToast": "Signed in to {{name}}",
       "pasteRefused": "That address isn’t from this sign-in.",
+      "copySignInLink": "Copy sign-in link",
+      "signInLinkCopied": "Link copied. Paste it into your browser.",
+      "signInLinkCopyFailed": "Could not copy the sign-in link.",
       "workspaces": {
         "title": "Workspaces",
         "later": "Workspaces added later",

@@ -33,6 +33,7 @@ import type { CodexAccountSelectionTarget } from '../../../../shared/agent-accou
 import type { CodexManagedAccount } from '../../../../shared/agent-accounts/managed-account-types'
 import { CodexRuntimeHomeSync } from '../runtime-home-service-sync'
 import type { CodexHomeLaunchOptions } from '../runtime-home-service-types'
+import { isCodexApiKeyHome } from '../../../codex/configuration/homes/codex-api-key-home'
 
 export abstract class CodexRuntimeHomeManagedHome extends CodexRuntimeHomeSync {
   protected readonly accountHistoryPasses = new CodexAccountHistoryPasses({
@@ -117,11 +118,18 @@ export abstract class CodexRuntimeHomeManagedHome extends CodexRuntimeHomeSync {
       throw new ManagedCodexHomeTemporarilyUnavailableError()
     }
     if (resolved.kind === 'untrusted') {
+      if (account.authMethod === 'api-key') {
+        throw new ManagedCodexHomeTemporarilyUnavailableError()
+      }
       this.clearSelfContainedManagedSelection(account)
       return null
     }
     const perAccountHome = resolved.homePath
+    if (account.authMethod === 'api-key' && !isCodexApiKeyHome(perAccountHome)) {
+      throw new ManagedCodexHomeTemporarilyUnavailableError()
+    }
     if (
+      account.authMethod !== 'api-key' &&
       unavailableManagedHomePath &&
       normalizeRuntimePathForComparison(unavailableManagedHomePath) ===
         normalizeRuntimePathForComparison(perAccountHome)
@@ -216,7 +224,9 @@ export abstract class CodexRuntimeHomeManagedHome extends CodexRuntimeHomeSync {
       this.importCodexHistoryInBackground()
       return
     }
-    this.clearSelfContainedManagedSelection(account)
+    if (account.authMethod !== 'api-key') {
+      this.clearSelfContainedManagedSelection(account)
+    }
   }
 
   /** Only `untrusted` permits deselection; `indeterminate` must preserve durable state. */

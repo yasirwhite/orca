@@ -1090,6 +1090,7 @@
     "mcpServers.setWorkspaces",
     "mcpServers.signIn.cancel",
     "mcpServers.signIn.finish",
+    "mcpServers.signIn.open",
     "mcpServers.signIn.start",
     "mcpServers.signIn.wait",
     "mcpServers.signOut",

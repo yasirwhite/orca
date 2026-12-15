@@ -31,6 +31,7 @@ import type {
 import { toCodexManagedAccountSummary } from './account-management/codex-account-service-types'
 import { CODEX_LOGIN_CANCELLED_MESSAGE } from '../../shared/agent-accounts/codex/codex-auth-errors'
 import type { HostAccountSignInChannel } from '../../shared/agent-accounts/host-account-sign-in-types'
+import { normalizeCodexApiKey, runCodexApiKeyLogin } from './login/codex-api-key-login'
 
 async function killLoginProcessTree(
   child: CodexLoginChild,
@@ -143,6 +144,18 @@ export class CodexAccountService {
     return this.serializeMutation(() => this.registration.add(target))
   }
 
+  async saveApiKey(args: {
+    apiKey: unknown
+    accountId?: string
+  }): Promise<CodexRateLimitAccountsState> {
+    const apiKey = normalizeCodexApiKey(args?.apiKey)
+    if (args.accountId !== undefined && typeof args.accountId !== 'string') {
+      throw new Error('That Codex account no longer exists.')
+    }
+    this.supersedePendingLogin()
+    return this.serializeMutation(() => this.registration.saveApiKey(apiKey, args.accountId))
+  }
+
   /** Adds a host account, or re-authenticates `accountId`, through a device code opened on another device. */
   async signInWithDeviceCode(
     channel: HostAccountSignInChannel,
@@ -213,7 +226,14 @@ export class CodexAccountService {
 
   async removeAccount(accountId: string): Promise<CodexRateLimitAccountsState> {
     this.supersedePendingLogin()
-    return this.serializeMutation(() => this.selection.remove(accountId))
+    return this.serializeMutation(async () => {
+      const account = this.selection.requireAccount(accountId)
+      if (account.authMethod === 'api-key') {
+        const home = this.managedHomePaths.assertHostOwnership(account.managedHomePath, account.id)
+        await runCodexApiKeyLogin(home)
+      }
+      return this.selection.remove(accountId)
+    })
   }
 
   // Outside the mutation queue: a pending sign-in can hold it for minutes, and this

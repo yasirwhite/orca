@@ -22,7 +22,7 @@ import { applyTerminalImageEnvironment } from './terminal-image-environment'
 import type { TerminalMcpPaneLaunch } from '../../../mcp-servers/terminal/terminal-mcp-launch'
 import { withSpawnTerminalMcpServers } from '../../../mcp-servers/terminal/terminal-mcp-spawn-step'
 import { planClaudeRootLaunch } from '../../../../shared/agent-launch/permissions/claude-root-bypass-launch'
-import { injectTerminalProjectEnv } from './terminal-project-env'
+import { applyTerminalProjectEnvironment } from './terminal-project-env'
 
 type TrustInput = Parameters<typeof applyAgentWorkspaceTrustToSpawn>[0]
 
@@ -79,7 +79,7 @@ export async function assemblePtySpawnLaunchOptions(input: PtySpawnLaunchOptions
   const { args } = input
   const connectionId = args.connectionId ?? undefined
   const launchAgent = isTuiAgent(args.launchAgent) ? args.launchAgent : undefined
-  const isLocalHostShell = !connectionId && input.codexRuntime !== 'wsl'
+  const isLocalHostShell = !connectionId && input.codexRuntime !== 'wsl' && !input.expectedWslDistro
   const shouldResolveLocalGitBash = isLocalHostShell && input.expectedWslDistro === null
   const resolveLocalShell = (shell: string | undefined) =>
     process.platform === 'win32' && input.gitBashAvailable !== undefined
@@ -226,11 +226,13 @@ export async function assemblePtySpawnLaunchOptions(input: PtySpawnLaunchOptions
     spawnOptions.sessionId = input.sessionId
   }
   if (!connectionId) {
-    await injectTerminalProjectEnv({
-      store: input.store,
-      worktreeId: args.worktreeId,
+    await applyTerminalProjectEnvironment({
+      input,
       spawnOptions,
-      env
+      env,
+      launchCommand,
+      isLocalHostShell,
+      shell
     })
     // Daemon spawns must honor saved Windows shell preference too.
     if (effectiveShellOverride !== undefined) {
@@ -250,7 +252,12 @@ export async function assemblePtySpawnLaunchOptions(input: PtySpawnLaunchOptions
         : undefined
     }
   }
-  return { spawnOptions, env, launchCommand, terminalMcp: mcp.pane }
+  return {
+    spawnOptions,
+    env: spawnOptions.env ?? env,
+    launchCommand: spawnOptions.directProcess ? undefined : launchCommand,
+    terminalMcp: mcp.pane
+  }
 }
 
 export type PtySpawnSizeSeed = {

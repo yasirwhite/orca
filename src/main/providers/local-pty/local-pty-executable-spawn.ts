@@ -122,6 +122,8 @@ export type ShellSpawnParams = {
   onBeforeFallbackSpawn?: (env: Record<string, string>, fallbackShell: string) => void
   /** Ordered Windows fallbacks; the first entry must match the primary shell/argv. */
   windowsFallbackAttempts?: WindowsShellSpawnAttempt[]
+  /** Direct launches must fail instead of falling back to an interactive shell. */
+  directProcess?: boolean
 }
 
 export type ShellSpawnResult = {
@@ -240,6 +242,9 @@ export function spawnShellWithFallback(params: ShellSpawnParams): ShellSpawnResu
     }
   }
 
+  if (params.directProcess) {
+    throw new Error(`Failed to start direct process: ${primaryError ?? 'unknown error'}`)
+  }
   if (process.platform === 'win32') {
     const fallback = spawnWindowsFallbackChain(params, primaryError ?? 'unknown error')
     if (fallback) {

@@ -250,6 +250,9 @@ export abstract class CodexRuntimeHomeRouting extends CodexRuntimeHomeManagedHom
     }
     const selfContainedAccount = this.getSelfContainedManagedHostAccount()
     if (selfContainedAccount) {
+      if (selfContainedAccount.authMethod === 'api-key') {
+        return { kind: 'skip' }
+      }
       const resolved = await this.resolveSelfContainedManagedHomeAsync(selfContainedAccount)
       const current = this.getSelfContainedManagedHostAccount()
       if (

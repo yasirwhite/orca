@@ -24,7 +24,8 @@ export const getAccountsClaudeSearchEntries = createLocalizedCatalog(() => [
         'status bar'
       ),
       ...translateSearchKeyword('auto.components.settings.accounts.search.c759741d77', 'quota'),
-      ...translateSearchKeyword('auto.components.settings.accounts.search.f2d666a886', 'optional')
+      ...translateSearchKeyword('auto.components.settings.accounts.search.f2d666a886', 'optional'),
+      ...translateSearchKeyword('accounts.claude.apiKey.searchKeyword', 'Anthropic API key')
     ]
   },
   {

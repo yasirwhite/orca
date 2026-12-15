@@ -66,7 +66,7 @@ export function useAccountsScreenSignIn(input: {
     rowFor: (provider, account, activeAccountId, snapshot) =>
       signedOutRowProps(
         accountSignedOut(provider, account, activeAccountId, snapshot),
-        canSignIn,
+        canSignIn && !account.apiKeyAccount && account.authMethod !== 'api-key',
         colors,
         t
       ),
@@ -158,6 +158,8 @@ function accountSignedOut(
   account: {
     id: string
     needsSignIn?: true
+    apiKeyAccount?: true
+    authMethod?: string
     managedHomeRuntime?: 'host' | 'wsl'
     wslDistro?: string | null
   },

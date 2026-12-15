@@ -44,6 +44,21 @@ Run's Tasks and workers (`run-create`, `task-create`, `task-list`,
 `worker-list`) so they reach the same Orca; a start on a paired server takes
 `--on <server>` instead.
 
+To change an existing Codex chat worker on this Orca host, use `ORCA
+orchestration worker-configure --dispatch <dispatch_id> --effort high`.
+
+To clear a finished chat from the sidebar, use `ORCA chat close --session
+<session_id>` with an exact ID from `ORCA agent list`. The command preserves
+history and refuses chats that are busy or have queued messages.
+For speed, use `--service-tier <id>` in its place (`default` for Standard).
+Set one option per call from its Run coordinator or direct creator, using a
+choice from the worker's current model. The same chat keeps working. Only
+turns accepted after the change use it, so configure before sending new work.
+
+When the user asks to mute a specific chat, find its session ID using `ORCA agent list`,
+then run `ORCA chat notifications --session <session_id> --mode mute`. Use `unmute`
+to reverse it. This silences desktop and phone alerts while preserving the chat.
+
 `<agent>` is an Orca agent id: one the user named, else the agent you are
 running as when the worker shares your execution host. Otherwise, such as a
 different SSH/WSL host or `--on`, ask the user. `worker-start` does not check

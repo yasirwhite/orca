@@ -16,7 +16,7 @@ type BuildCodexResetCreditExpectedScopeOptions = {
   target: RateLimitRuntimeTarget
   account: Pick<
     CodexManagedAccountSummary,
-    'id' | 'managedHomeRuntime' | 'wslDistro' | 'updatedAt'
+    'id' | 'authMethod' | 'managedHomeRuntime' | 'wslDistro' | 'updatedAt'
   > | null
   limits: ProviderRateLimits | null
 }
@@ -55,7 +55,7 @@ export function buildCodexResetCreditExpectedScope({
   account,
   limits
 }: BuildCodexResetCreditExpectedScopeOptions): CodexResetCreditExpectedScope | null {
-  if (!account || limits?.provider !== 'codex') {
+  if (!account || account.authMethod === 'api-key' || limits?.provider !== 'codex') {
     return null
   }
   if ((limits.rateLimitResetCredits?.availableCount ?? 0) <= 0) {

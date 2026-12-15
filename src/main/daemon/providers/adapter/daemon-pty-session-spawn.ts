@@ -6,6 +6,7 @@ import { reportDaemonPtyCwdVerdict } from '../../observability/daemon-adoption-t
 import { observeDaemonRustPtyHostLaunch } from '../../observability/daemon-rust-pty-host-telemetry-event'
 import {
   STABLE_PANE_ATTACH_ONLY_DAEMON_PROTOCOL_VERSION,
+  assertDirectClaudeProcessProtocol,
   AGENT_SESSION_CLAIM_DAEMON_PROTOCOL_VERSION
 } from '../../protocol/daemon-protocol-version'
 import { TerminalKilledError } from './daemon-pty-lifecycle-errors'
@@ -41,6 +42,7 @@ export abstract class DaemonPtySessionSpawn extends DaemonPtySpawnResult {
   }
 
   async spawn(opts: PtySpawnOptions): Promise<PtySpawnResult> {
+    assertDirectClaudeProcessProtocol(this.protocolVersion, opts.directProcess)
     this.assertSpawnAdmission()
     const spawnOpts = this.withHistoryIsolation(opts)
     const sessionId = spawnOpts.sessionId ?? mintPtySessionId(spawnOpts.worktreeId)

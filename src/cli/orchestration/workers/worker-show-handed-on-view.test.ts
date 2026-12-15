@@ -26,6 +26,20 @@ describe('default worker-show view of a handed-on predecessor', () => {
   })
 })
 
+it('shows a worker service tier and tolerates malformed saved launch options', () => {
+  const worker = handedOn.worker
+  const withTier = {
+    ...handedOn,
+    worker: { ...worker, startOptions: { launch: { effective: { serviceTier: 'priority' } } } }
+  }
+  expect(WORKER_SHOW_VIEW.fields(withTier).serviceTier).toBe('priority')
+
+  for (const startOptions of [null, 'invalid', { launch: null }, { launch: { effective: 7 } }]) {
+    expect(WORKER_SHOW_VIEW.fields({ ...handedOn, worker: { ...worker, startOptions } }).serviceTier)
+      .toBeUndefined()
+  }
+})
+
 it('shows admitted choices separately from launch in concise and full output', async () => {
   const client = new RuntimeClient('fixture')
   const configured = { model: 'opus', effort: 'high' }

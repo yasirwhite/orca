@@ -15,6 +15,42 @@ import {
   captureStructuredSessionSurface,
   retireCapturedStructuredSessionSurface
 } from '../../../../agent-session/lifecycle/structured-agent-session-close'
+import { closeStructuredAgentSessionChild } from '../../../../agent-session/lifecycle/structured-agent-session-close'
+import { requireStructuredSessionHost } from '../creation/structured-agent-session-gate'
+import { structuredWorkerHostScope } from '../../../../orchestration/terminal-authority/structured-sessions/structured-worker-identity'
+
+export const STRUCTURED_AGENT_SESSION_CLOSE_IDLE_METHOD = defineLayoutWriteMethod({
+  name: 'agentSession.closeIdle',
+  permission: 'workspace',
+  share: 'not-shared',
+  params: OptionsParams,
+  handler: async (params, ctx) => {
+    if (ctx.caller?.kind === 'paired-device') {
+      throw new Error('Close the chat from the Orca host where it runs.')
+    }
+    const host = requireStructuredSessionHost(ctx, params.sessionId)
+    const record = host.deps.store.getConversation(params.sessionId)
+    if (!record) {
+      throw new Error('No chat with that session ID exists on this host.')
+    }
+    if (!structuredWorkerHostScope(record.location)) {
+      throw new Error('Close the chat from the Orca host where it runs.')
+    }
+    const result = await closeStructuredAgentSessionChild(params.sessionId, {
+      runtime: ctx.runtime,
+      closesHeldTab: true,
+      admitClose: (work) => work.sessionId === params.sessionId && work.state === 'idle'
+    })
+    if (!result.stopped) {
+      throw new Error(result.reason ?? 'The chat is busy or has queued work. It was not closed.')
+    }
+    const tabs = host.deps.store.getVisibleSessionTabIndex()
+    if (tabs.present && tabs.sessionIds.includes(params.sessionId)) {
+      throw new Error('The chat stopped, but its sidebar tab could not be closed.')
+    }
+    return { ok: true as const }
+  }
+})
 
 export const STRUCTURED_AGENT_SESSION_CLOSE_METHOD = defineLayoutWriteMethod({
   // Close only provider/in-memory state, preserving record/journal for future attachment.

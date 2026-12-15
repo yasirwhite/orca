@@ -20,6 +20,7 @@ export type ManagedDataAccountsState = {
 export type CodexManagedAccount = {
   id: string
   email: string
+  authMethod?: 'api-key'
   managedHomePath: string
   managedHomeRuntime?: 'host' | 'wsl'
   wslDistro?: string | null
@@ -36,6 +37,7 @@ export type CodexManagedAccount = {
 export type CodexManagedAccountSummary = {
   id: string
   email: string
+  authMethod?: 'api-key'
   /** The name the user gave this account; the email stays its sign-in identity. */
   displayName?: string
   managedHomeRuntime?: 'host' | 'wsl'
@@ -81,7 +83,7 @@ export type ClaudeManagedAccount = {
   managedAuthRuntime?: 'host' | 'wsl'
   wslDistro?: string | null
   wslLinuxAuthPath?: string | null
-  authMethod: 'subscription-oauth' | 'unknown'
+  authMethod: 'subscription-oauth' | 'api-key' | 'unknown'
   organizationUuid?: string | null
   organizationName?: string | null
   createdAt: number
@@ -97,7 +99,9 @@ export type ClaudeManagedAccountSummary = {
   displayName?: string
   managedAuthRuntime?: 'host' | 'wsl'
   wslDistro?: string | null
-  authMethod: 'subscription-oauth' | 'unknown'
+  authMethod: 'subscription-oauth' | 'api-key' | 'unknown'
+  /** Lets older clients keep decoding the line when the wire uses authMethod 'unknown'. */
+  apiKeyAccount?: true
   organizationUuid?: string | null
   organizationName?: string | null
   createdAt: number

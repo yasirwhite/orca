@@ -44,6 +44,10 @@ import {
 import { resolveWslSessionContext } from './wsl-session-context'
 import { finalizeDaemonPtyEnvironment, rescrubDaemonPtyEnvironment } from './spawn-environment'
 import type { PtySubprocessOptions } from './pty-subprocess'
+import {
+  assertDirectClaudeProcess,
+  recognizeDirectClaudeProcess
+} from '../../providers/pty/direct-claude-process'
 
 export type PtyShellLaunchPlan = {
   shellPath: string
@@ -73,6 +77,24 @@ export function createPtyShellLaunchPlan(
   }
   let spawnCwd = requestedCwd
   let validationCwd = spawnCwd
+
+  if (opts.directProcess !== undefined) {
+    assertDirectClaudeProcess(opts.directProcess, opts.launchAgent, process.platform, opts.command)
+    assertSafeAgentStartupCwd(spawnCwd, 'claude')
+    if (resolvedWslContext || parseWslPath(spawnCwd)) {
+      throw new Error('Direct Claude terminal launch is unavailable in WSL.')
+    }
+    finalizeDaemonPtyEnvironment(env, opts.env, opts.envToDelete)
+    return {
+      shellPath: opts.directProcess.executable,
+      shellArgs: opts.directProcess.argv,
+      spawnCwd,
+      validationCwd,
+      startupCommandDeliveredInShellArgs: true,
+      windowsFallbackAttempts: [],
+      startupAgentRecognition: recognizeDirectClaudeProcess(opts.directProcess)
+    }
+  }
 
   if (process.platform === 'win32') {
     const resolvedGitBashPath = resolveWindowsGitBashShellPath(shellPath)

@@ -13,7 +13,16 @@ export type JournalReadSnapshotOwner =
 export function recordLongJournalReadSnapshot(
   owner: JournalReadSnapshotOwner,
   durationMs: number,
-  operation?: string
+  operation?: string,
+  details?: {
+    pointKind?: string
+    queryMs?: number
+    replyMs?: number
+    importMs?: number
+    sqlMs?: number
+    sessionTag?: string
+    readPhase?: string
+  }
 ): void {
   if (!Number.isFinite(durationMs) || durationMs < JOURNAL_READ_SNAPSHOT_SLOW_MS) {
     return
@@ -23,7 +32,20 @@ export function recordLongJournalReadSnapshot(
       kind: 'agent-session',
       'journal_read.owner': owner,
       'journal_read.duration_ms': Math.round(durationMs),
-      ...(operation ? { 'journal_read.operation': operation } : {})
+      ...(operation ? { 'journal_read.operation': operation } : {}),
+      ...(details?.pointKind ? { 'journal_read.point_kind': details.pointKind } : {}),
+      ...(details?.queryMs !== undefined
+        ? { 'journal_read.query_ms': Math.round(details.queryMs) }
+        : {}),
+      ...(details?.replyMs !== undefined
+        ? { 'journal_read.reply_ms': Math.round(details.replyMs) }
+        : {}),
+      ...(details?.importMs !== undefined
+        ? { 'journal_read.import_ms': Math.round(details.importMs) }
+        : {}),
+      ...(details?.sqlMs !== undefined ? { 'journal_read.sql_ms': Math.round(details.sqlMs) } : {}),
+      ...(details?.sessionTag ? { 'journal_read.session_tag': details.sessionTag } : {}),
+      ...(details?.readPhase ? { 'journal_read.phase': details.readPhase } : {})
     }
   }).end()
 }
@@ -97,14 +119,30 @@ export class SlowSnapshotTimer {
 }
 
 export function reportSlowReaderReply(
-  reply: { snapshotMs?: number; snapshotOwner?: 'fork-capture' },
-  operationKind?: string
+  reply: {
+    snapshotMs?: number
+    snapshotOwner?: 'fork-capture'
+    queryMs?: number
+    replyMs?: number
+    importMs?: number
+    sqlMs?: number
+  },
+  operationKind?: string,
+  pointKind?: string,
+  sessionTag?: string
 ): void {
   if (reply.snapshotMs !== undefined) {
     const owner: JournalReadSnapshotOwner =
       reply.snapshotOwner === 'fork-capture' || operationKind?.startsWith('fork-')
         ? 'fork-capture'
         : 'reader-pool'
-    recordLongJournalReadSnapshot(owner, reply.snapshotMs, operationKind)
+    recordLongJournalReadSnapshot(owner, reply.snapshotMs, operationKind, {
+      pointKind,
+      queryMs: reply.queryMs,
+      replyMs: reply.replyMs,
+      importMs: reply.importMs,
+      sqlMs: reply.sqlMs,
+      sessionTag
+    })
   }
 }

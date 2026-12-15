@@ -66,6 +66,16 @@ export function normalizeNotificationSettings(value: unknown): NotificationSetti
     mutedNotificationSourceIds: normalizeMutedNotificationSourceIds(
       candidate.mutedNotificationSourceIds
     ),
+    mutedAgentSessionIds: Array.isArray(candidate.mutedAgentSessionIds)
+      ? [
+          ...new Set(
+            candidate.mutedAgentSessionIds.filter(
+              (value): value is string =>
+                typeof value === 'string' && value.length > 0 && value.length <= 512
+            )
+          )
+        ]
+      : [],
     notifyHiddenWorkspaces: booleanOr(
       candidate.notifyHiddenWorkspaces,
       defaults.notifyHiddenWorkspaces

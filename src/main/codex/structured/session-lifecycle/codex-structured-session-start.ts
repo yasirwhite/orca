@@ -113,7 +113,7 @@ export async function openCodexStructuredSession(
   const opened = await wait(
     codexBotTools.openCodexThreadFitted(
       connection,
-      { ...threadLaunch, commandEnv },
+      { ...threadLaunch, commandEnv, serviceTier: input.options?.serviceTier },
       { timeoutMs: deps.requestTimeoutMs ?? null, signal: openInput.signal },
       log
     )

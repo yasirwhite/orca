@@ -1,6 +1,8 @@
 // Atomically accept Stop/withdrawals/receipt before acting on the captured target.
 // Queue session-ending wind-down in the mutation’s tick; saved failures answer from the receipt.
 
+import { slowStopMonitor } from './structured-agent-session-slow-stop-monitor'
+
 import type { UsageLimitContinueIdentity } from '../../../../shared/agent-session/lifecycle/stopping/agent-session-usage-limit-continue'
 import { usageLimitStopWithdrawal } from '../../../../shared/native-chat/transcript/continuation/native-chat-usage-limit-cut'
 import type {
@@ -63,6 +65,7 @@ export function mutateWithChatStop<TValue>(
 ): Promise<AgentSessionMutationResult<TValue>> {
   const { envelope, turnId } = params
   const { sessionId } = envelope
+  const monitor = slowStopMonitor(context, sessionId, envelope.clientOperationId)
   // Replayed Stops owe no second wind-down.
   let windDown:
     | {
@@ -199,11 +202,13 @@ export function mutateWithChatStop<TValue>(
       target.turnId !== null &&
       isStructuredAgentSessionCommandTurnId(target.turnId) &&
       (await structuredAgentSessionCommandWasStopped(ctx.journal, target.turnId))
-    const accepted = await acceptCapturedChatStop(
-      ctx,
-      target,
-      caller.callerKey,
-      params.stoppedSend === true || withdrawnCut !== undefined
+    const accepted = await monitor('journal-acceptance', () =>
+      acceptCapturedChatStop(
+        ctx,
+        target,
+        caller.callerKey,
+        params.stoppedSend === true || withdrawnCut !== undefined
+      )
     )
     if (!accepted.ok) {
       return accepted
@@ -268,22 +273,25 @@ export function mutateWithChatStop<TValue>(
     openForWrite(context, envelope)
   )
   // Queue in the mutation’s tick so intervening sends wait behind child shutdown.
-  const shutdown = context.serialize(sessionId, async () => {
-    if (windDown) {
-      const { owed, ctx, stopChild } = windDown
-      await endStoppedStructuredAgentSession(
-        { ...ctx, adapter: context.deps.adapter },
-        owed,
-        stopChild,
-        (error) =>
-          context.deps.logger.warn("ending a stopped chat's provider session failed", {
-            scope: 'chat-stop',
-            sessionId,
-            error
-          })
-      )
-    }
-  })
+  const shutdown = monitor('shutdown-and-lane-wait', () =>
+    context.serialize(sessionId, async () => {
+      if (windDown) {
+        const { owed, ctx, stopChild } = windDown
+        await endStoppedStructuredAgentSession(
+          { ...ctx, adapter: context.deps.adapter },
+          owed,
+          stopChild,
+          (error) =>
+            context.deps.logger.warn("ending a stopped chat's provider session failed", {
+              scope: 'chat-stop',
+              sessionId,
+              error
+            }),
+          monitor
+        )
+      }
+    })
+  )
   void shutdown.catch(logChildEnd)
   return result
 }

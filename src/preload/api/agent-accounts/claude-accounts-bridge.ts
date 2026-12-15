@@ -10,6 +10,14 @@ export const claudeAccountsApi = {
   list: () => ipcRenderer.invoke('claudeAccounts:list'),
   add: (args?: { runtime?: 'host' | 'wsl'; wslDistro?: string | null; copyLink?: boolean }) =>
     ipcRenderer.invoke('claudeAccounts:add', args),
+  addApiKey: (args: { apiKey: string; accountId?: string }) =>
+    ipcRenderer.invoke('claudeAccounts:addApiKey', args),
+  localSignIn: {
+    start: (args) => ipcRenderer.invoke('claudeAccounts:localSignInStart', args),
+    wait: (args) => ipcRenderer.invoke('claudeAccounts:localSignInWait', args),
+    submitCode: (args) => ipcRenderer.invoke('claudeAccounts:localSignInSubmitCode', args),
+    cancel: (args) => ipcRenderer.invoke('claudeAccounts:localSignInCancel', args)
+  },
   cancelPendingLogin: (): Promise<boolean> =>
     ipcRenderer.invoke('claudeAccounts:cancelPendingLogin'),
   reauthenticate: (args: { accountId: string; copyLink?: boolean }) =>

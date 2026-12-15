@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { isAgentSessionProviderSwitchReleased } from '../../../../shared/agent-session/lifecycle/provider-switch/agent-session-provider-switch-release'
 import type { AgentJournalSubmission } from '../../../../shared/agent-session/journal/agent-session-journal-types'
 import type { AgentSessionAgentSwitchFailureCause } from '../../../../shared/agent-session/failures/agent-session-failure'
@@ -76,6 +77,22 @@ export function createHostSwitchHandoverHooks(
     const flights = inFlight.get(session) ?? new Map<string, Promise<void>>()
     inFlight.set(session, flights)
     if (!flights.has(flightKey)) {
+      const sessionTag = createHash('sha256').update(sessionId).digest('hex').slice(0, 12)
+      const lookupStartedAt = Date.now()
+      const reportLookup = (stage: string): void => {
+        try {
+          input.deps.logger.warn('provider switch account lookup is slow', {
+            scope: 'provider-switch-gate',
+            sessionTag,
+            stage,
+            elapsedMs: Date.now() - lookupStartedAt
+          })
+        } catch {
+          // Diagnostics must never change delivery behavior.
+        }
+      }
+      const slowLookup = setTimeout(() => reportLookup('account-lookup'), 5000)
+      slowLookup.unref?.()
       const settle = (next: SettledLookup) => {
         const cur = lookups.get(sessionId)
         if (cur?.state === 'pending' && cur.session === session && cur.flightKey === flightKey) {
@@ -89,6 +106,10 @@ export function createHostSwitchHandoverHooks(
           (err: unknown) => settle({ state: 'failed', cause: switchLookupFailureCause(err) })
         )
         .finally(() => {
+          clearTimeout(slowLookup)
+          if (Date.now() - lookupStartedAt >= 5000) {
+            reportLookup('account-lookup-completed')
+          }
           if (flights.get(flightKey) === flight) {
             flights.delete(flightKey)
           }

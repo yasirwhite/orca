@@ -162,6 +162,9 @@ export function createStructuredAttentionMobileDelivery(
         return
       }
       const { scope, sessionId } = edge.type === 'prompt' ? edge.prompt : edge.completion
+      if (deps.readNotificationSettings()?.mutedAgentSessionIds?.includes(sessionId)) {
+        return
+      }
       // The host has no window tab id; the phone matches this session-derived key to the chat.
       const paneKey = chatPaneKey(sessionId)
       const readOrchestration = () => deps.readOrchestration(paneKey)

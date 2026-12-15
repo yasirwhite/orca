@@ -32,6 +32,13 @@ export function makeClaudeUsageResult(
   }
 }
 
+export function claudeApiKeyUsageResult(): ProviderRateLimits {
+  return makeClaudeUsageResult('unavailable', CLAUDE_NON_SUBSCRIPTION_USAGE_MESSAGE, {
+    apiKeyBilling: true,
+    attemptedSources: []
+  })
+}
+
 // Not idle: the meter draws idle as pending, and nothing here will settle it.
 export function claudeOAuthUsageDisabledResult(): ProviderRateLimits {
   return makeClaudeUsageResult('unavailable', 'Usage appears when a Claude session runs.', {

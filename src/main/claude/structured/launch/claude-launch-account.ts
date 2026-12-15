@@ -2,6 +2,7 @@ import { defaultClaudeConfigDir, claudeConfigDirEnvPatch } from './claude-config
 import type { ClaudeAccountRecipe } from '../../../../shared/agent-session/lifecycle/accounts/agent-session-acquired-account'
 import type { ClaudeProfileRouter } from '../../../claude-accounts/profiles/routing/claude-profile-router'
 import { applyClaudeEnvPatch } from '../../../claude-accounts/runtime-auth/environment'
+import { withClaudeApiKeyLaunchEnv } from '../../../claude-accounts/runtime-auth/claude-api-key-launch'
 import { resolveStructuredClaudeAccountHomePath } from '../../../runtime/agent-session/environment/structured-agent-account-home'
 import { CLAUDE_PROFILE_POINTER_ENV } from '../../../../shared/agent-accounts/claude/claude-profile-routing'
 import { ORCAD_WSL_HOST_ENV } from '../../../../shared/remote-runtime/serve-supervisor/orcad-server-launch-env'
@@ -25,7 +26,8 @@ export async function prepareClaudeLaunchAccount(
   router: ClaudeProfileRouter | undefined,
   env: Record<string, string>,
   recordHome: string,
-  followDesktopSelection = false
+  followDesktopSelection = false,
+  apiKeyLaunch?: { cwd: string; customSettings: boolean }
 ): Promise<ClaudeAccountRecipe> {
   if (!router) {
     const home = followDesktopSelection ? defaultClaudeConfigDir(env) : recordHome
@@ -41,6 +43,20 @@ export async function prepareClaudeLaunchAccount(
         })
       : preparation.configDir
   applyClaudeEnvPatch(env, preparation.envPatch)
+  if (preparation.apiKeyAccount && apiKeyLaunch) {
+    const prepared = await withClaudeApiKeyLaunchEnv(
+      env,
+      preparation.configDir,
+      apiKeyLaunch.cwd,
+      apiKeyLaunch.customSettings
+    )
+    for (const key of Object.keys(env)) {
+      if (!Object.hasOwn(prepared, key)) {
+        delete env[key]
+      }
+    }
+    Object.assign(env, prepared)
+  }
   return preparation.provenance.startsWith('profile:')
     ? { route: 'managed', accountId: preparation.provenance.slice('profile:'.length), home }
     : { route: 'system', home, configDir: env.CLAUDE_CONFIG_DIR ?? null }

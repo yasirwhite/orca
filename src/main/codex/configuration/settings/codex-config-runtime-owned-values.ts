@@ -6,6 +6,7 @@ import {
   applyCodexSharedSqliteHome,
   readCodexSharedSqliteHome
 } from '../toml/config-toml-shared-sqlite-home'
+import { applyCodexApiKeyHomeConfig } from '../homes/codex-api-key-home'
 
 /**
  * Values the managed home owns: never mirrored from, or promoted to, the user's own config.
@@ -31,8 +32,11 @@ export function applyMeasuredRuntimeOwnedConfig(
   previousConfig: string | null,
   daemonSocketPathExceedsLimit: boolean
 ): string {
-  return applyCodexSharedSqliteHome(
-    applyCodexDaemonOverride(config, runtimeHomePath, daemonSocketPathExceedsLimit),
-    readCodexSharedSqliteHome(previousConfig ?? '')
+  return applyCodexApiKeyHomeConfig(
+    applyCodexSharedSqliteHome(
+      applyCodexDaemonOverride(config, runtimeHomePath, daemonSocketPathExceedsLimit),
+      readCodexSharedSqliteHome(previousConfig ?? '')
+    ),
+    runtimeHomePath
   )
 }

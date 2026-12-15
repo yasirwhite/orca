@@ -29,9 +29,9 @@ export function getProviderAccountRuntime(account: ProviderAccount): {
   wslDistro: string | null
 } {
   const runtime =
-    'authMethod' in account
-      ? (account.managedAuthRuntime ?? 'host')
-      : (account.managedHomeRuntime ?? 'host')
+    ('managedAuthRuntime' in account ? account.managedAuthRuntime : undefined) ??
+    ('managedHomeRuntime' in account ? account.managedHomeRuntime : undefined) ??
+    'host'
   return {
     runtime,
     wslDistro: account.wslDistro ?? null

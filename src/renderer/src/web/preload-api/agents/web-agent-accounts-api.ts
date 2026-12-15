@@ -157,6 +157,7 @@ export function createClaudeAccountsApi(): PreloadApi['claudeAccounts'] {
   return {
     list: async () => (await fetchAccountsSnapshot(false)).claude,
     add: rejectHostOnlySignIn,
+    addApiKey: rejectHostOnlySignIn,
     cancelPendingLogin: () => Promise.resolve(false),
     reauthenticate: rejectHostOnlySignIn,
     waitForSignInLink: () => Promise.resolve(null),
@@ -200,6 +201,7 @@ export function createCodexAccountsApi(): PreloadApi['codexAccounts'] {
   return {
     list: async () => (await fetchAccountsSnapshot(false)).codex,
     add: rejectHostOnlySignIn,
+    saveApiKey: rejectHostOnlySignIn,
     cancelPendingLogin: () => Promise.resolve(false),
     // Host browser owns login; web has no pending URL or changes to publish.
     getPendingLoginUrl: () => Promise.resolve(null),

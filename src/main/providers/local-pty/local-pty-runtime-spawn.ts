@@ -89,6 +89,9 @@ async function spawnWithRustHost(
     }
   }
 
+  if (params.directProcess) {
+    throw new Error(`Failed to start direct process: ${primaryError ?? 'unknown error'}`)
+  }
   if (process.platform === 'win32' && params.windowsFallbackAttempts) {
     for (const attempt of params.windowsFallbackAttempts.slice(1)) {
       signal?.throwIfAborted()

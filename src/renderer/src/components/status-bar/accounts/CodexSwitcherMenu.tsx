@@ -113,7 +113,7 @@ function CodexSwitcherForOwner({
     codex,
     authFailureMatchesActive ? authFailureAccount.accountId : null
   )
-  const activeSignInRequired = signInRequired && displayedCodex === codex
+  const activeSignInRequired = !activeTarget?.isApiKey && signInRequired && displayedCodex === codex
   const canSignInLocally = !hasActiveRuntimeEnvironment && authFailureMatchesActive
   const rows = (selectedGroup?.targets ?? []).map((target) => {
     const usageId = target.id ?? hostSystemDefaultUsageId('codex', target.runtimeTarget)
@@ -123,7 +123,7 @@ function CodexSwitcherForOwner({
     const limits = inactiveUsage?.rateLimits
     // Why: sign-in spawns a local `codex login`, so a remote-owned account can't be re-authed from this desktop.
     const showSignInAction =
-      !hasActiveRuntimeEnvironment &&
+      !hasActiveRuntimeEnvironment && !target.isApiKey &&
       target.id !== null &&
       (target.active
         ? activeSignInRequired && canSignInLocally
@@ -169,7 +169,7 @@ function CodexSwitcherForOwner({
         ) : undefined
       }
     >
-      {showSignInAction ? null : renderUsage(target.active, inactiveUsage, usageId)}
+      {showSignInAction || target.isApiKey ? null : renderUsage(target.active, inactiveUsage, usageId)}
     </AccountSwitchRowItem>
   )
   function renderUsage(
@@ -200,6 +200,7 @@ function CodexSwitcherForOwner({
   }
 
   const showRowReset =
+    !activeTarget?.isApiKey &&
     resetCreditCount !== null &&
     (isRedeemingReset || canOfferReset(displayedCodex, { canRedeemReset }))
   const rowResetAction = showRowReset ? (
@@ -220,7 +221,7 @@ function CodexSwitcherForOwner({
 
   return (
     <ProviderDetailsMenu
-      provider={displayedCodex}
+      provider={activeTarget?.isApiKey ? { ...displayedCodex, session: null, weekly: null, error: null } : displayedCodex}
       asSubmenu={asSubmenu}
       triggerContent={renderTriggerContent ? renderTriggerContent(rowResetAction) : triggerContent}
       dialog={
@@ -241,7 +242,9 @@ function CodexSwitcherForOwner({
       )}
       variant="account"
       usageSignInHint={
-        activeSignInRequired
+        activeTarget?.isApiKey
+          ? t('accounts.codex.apiKey.billing', 'API billing')
+          : activeSignInRequired
           ? canSignInLocally
             ? t('accounts.codex.usageSignInMessage', 'Sign in to see usage.')
             : t('accounts.codex.usageSignInSettingsMessage', 'Open Settings → Accounts to sign in.')
@@ -254,7 +257,7 @@ function CodexSwitcherForOwner({
           : undefined
       }
       panelFooter={
-        !signInRequired && resetCreditCount !== null && resetCreditCount > 0 ? (
+        !activeTarget?.isApiKey && !signInRequired && resetCreditCount !== null && resetCreditCount > 0 ? (
           <CodexResetCredits
             unsupportedRuntime={
               owner.wslHostDistro !== null || selectedGroup?.runtimeTarget.runtime === 'wsl'

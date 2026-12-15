@@ -11,6 +11,7 @@ import {
 import type { WorkerStopReceipt } from '../../../shared/orchestration/workers/orchestration-worker-stop-receipt'
 import {
   getOptionalStringFlag,
+  getPresentNonBlankStringFlag,
   getPresentStringFlag,
   getRequiredStringFlag
 } from '../../arguments/flags'
@@ -86,6 +87,23 @@ function approvalAnswerHandler(decision: 'allow' | 'deny'): CommandHandler {
 export const ORCHESTRATION_WORKER_TERMINAL_HANDLERS: Record<string, CommandHandler> = {
   'orchestration approve': approvalAnswerHandler('allow'),
   'orchestration deny': approvalAnswerHandler('deny'),
+  'orchestration worker-configure': async ({ flags, client, cwd, json }) => {
+    const dispatch = getRequiredStringFlag(flags, 'dispatch')
+    const effort = getPresentNonBlankStringFlag(flags, 'effort')
+    const serviceTier = getPresentNonBlankStringFlag(flags, 'service-tier')
+    if ((effort === undefined) === (serviceTier === undefined)) {
+      throw new RuntimeClientError('invalid_argument', 'Pass either --effort or --service-tier.')
+    }
+    const from = await resolveOrchestrationTerminalHandle(flags, cwd, client, 'from')
+    const result = await client.call<Record<string, string>>('orchestration.workerConfigure', {
+      dispatch,
+      from,
+      ...(effort === undefined
+        ? { key: 'serviceTier', value: serviceTier }
+        : { key: 'effort', value: effort })
+    })
+    printOrchestrationResult(result, json, { fields: (value) => value })
+  },
   'orchestration worker-stop': async ({ flags, client, json }) => {
     const result = await callOrchestrationMutation<WorkerStopReceipt>(
       client,

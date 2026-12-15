@@ -6,6 +6,7 @@ import type { OwnerUsageRateLimits } from '../usage/use-owner-usage-rate-limits'
 import { useProviderAccountList } from './use-provider-account-list'
 import { providerChatAccountControl } from './ProviderAccountChatButton'
 import React, { useCallback, useState } from 'react'
+import { useClaudeApiKeySwitcher } from './claude-api-key-switcher'
 import type { AccountOwner } from '@/runtime/provider-accounts/ownership/wsl-host-account-owner'
 import { runtimeTargetEnvironmentId } from '@/runtime/rpc/targets/runtime-client-target'
 import { emptyClaudeAccountsState } from '@/runtime/provider-accounts/observations/runtime-provider-accounts-client'
@@ -237,6 +238,13 @@ export function ClaudeSwitcherForOwner({
     : (switchGroups.find((group) => group.key === selectedRuntimeKey) ?? switchGroups[0])
   const activeTarget = selectedGroup?.targets.find((target) => target.active)
   const panelShowsActiveAccount = !chatAction || !hasActiveRuntimeEnvironment
+  const apiKey = useClaudeApiKeySwitcher({
+    canAdd: runtimeTarget.kind === 'local' && selectedGroup?.runtimeTarget.runtime === 'host',
+    accounts: accountState.accounts,
+    active: panelShowsActiveAccount ? activeTarget : undefined,
+    disabled: isSwitching || signingInId !== null,
+    setAccounts
+  })
   const resetSlots = useClaudeResetSlots({
     claude,
     hostEnvironmentId: activeRuntimeEnvironmentId,
@@ -244,7 +252,7 @@ export function ClaudeSwitcherForOwner({
     hostLabel: providerAccountHostLabel,
     menuOpen: open,
     asSubmenu,
-    disabled: Boolean(chatAction),
+    disabled: Boolean(chatAction) || activeTarget?.isApiKey === true,
     isWsl: wslHostDistro !== null || selectedGroup?.runtimeTarget.runtime === 'wsl',
     needsSignIn: Boolean(activeTarget?.needsSignIn),
     activeAccountLabel: rosterKnown ? activeTarget?.label : undefined,
@@ -274,9 +282,12 @@ export function ClaudeSwitcherForOwner({
         : target,
     inactiveUsage: inactiveClaudeAccounts.find((a) => a.accountId === claudeRowUsageId(target)),
     // Why local only: the hidden sign-in runs on this device, not a remote server.
-    signInId: target.needsSignIn && !hasActiveRuntimeEnvironment ? target.id : null
+    signInId:
+      !target.isApiKey && target.needsSignIn && !hasActiveRuntimeEnvironment ? target.id : null
   }))
-  const signedOutRows = rows.filter((row) => row.target.needsSignIn && !row.target.usableAccountId)
+  const signedOutRows = rows.filter(
+    ({ target }) => !target.isApiKey && target.needsSignIn && !target.usableAccountId
+  )
   const signedOutRowSet = new Set(signedOutRows)
   // Why not the hook: this runs after an early return, so it must stay a plain call.
   const notCheckedDescription = t(
@@ -296,6 +307,7 @@ export function ClaudeSwitcherForOwner({
       active={target.active}
       key={`${selectedGroup?.key}:${target.id ?? 'system'}`}
       aria-description={
+        !target.isApiKey &&
         !signInId &&
         claudeInactiveUsageId(target) &&
         !hasActiveRuntimeEnvironment &&
@@ -313,13 +325,10 @@ export function ClaudeSwitcherForOwner({
       }
       onSelect={(event) => {
         event.preventDefault()
-        if (target.active) {
-          return
-        }
-        if (signInId) {
-          void handleSignIn(signInId)
-        } else if (!target.active) {
-          void handleSelectAccount(target.id, target.runtimeTarget)
+        if (!target.active) {
+          void (signInId
+            ? handleSignIn(signInId)
+            : handleSelectAccount(target.id, target.runtimeTarget))
         }
       }}
       action={
@@ -333,7 +342,7 @@ export function ClaudeSwitcherForOwner({
         ) : undefined
       }
     >
-      {target.needsSignIn && !target.usableAccountId
+      {target.isApiKey || (target.needsSignIn && !target.usableAccountId)
         ? null
         : renderClaudeRowUsage(target, inactiveUsage, liveActiveUsage, hasActiveRuntimeEnvironment)}
     </AccountSwitchRowItem>
@@ -347,7 +356,7 @@ export function ClaudeSwitcherForOwner({
       triggerContent={
         renderTriggerContent ? renderTriggerContent(resetSlots.rowAction) : triggerContent
       }
-      dialog={resetSlots.dialog}
+      dialog={apiKey.dialog ?? resetSlots.dialog}
       panelFooter={resetSlots.panelFooter}
       trigger={accountControl?.button}
       ariaLabel={t(
@@ -356,9 +365,11 @@ export function ClaudeSwitcherForOwner({
       )}
       variant="account"
       accountStatus={
+        apiKey.activeStatus ??
         claudeAccountCardSignIn({
           claude,
-          target: panelShowsActiveAccount ? activeTarget : undefined,
+          target: activeTarget,
+          showAction: panelShowsActiveAccount,
           signingInId,
           disabled: isSwitching,
           onSignIn: (accountId) => {
@@ -370,12 +381,7 @@ export function ClaudeSwitcherForOwner({
               void handleSignIn(accountId)
             }
           }
-        }) ??
-        (activeTarget?.needsSignIn ? (
-          <div role="status" className="font-medium">
-            {t('auto.components.status.bar.StatusBar.signedOutAccounts', 'Signed out')}
-          </div>
-        ) : undefined)
+        })
       }
       accountLabel={panelShowsActiveAccount && rosterKnown ? activeTarget?.label : undefined}
       topContent={
@@ -409,6 +415,7 @@ export function ClaudeSwitcherForOwner({
           ) : null}
         </AccountSwitchSection>
       ) : null}
+      {rosterKnown ? apiKey.addItem : null}
     </ProviderDetailsMenu>
   )
 }

@@ -1,6 +1,9 @@
 import { toast } from 'sonner'
 import { translate } from '@/i18n/i18n'
-import { cancelHostAccountSignIn } from '@/runtime/provider-accounts/sign-in/runtime-host-account-sign-in-client'
+import {
+  cancelHostAccountSignIn,
+  hasHostAccountSignIn
+} from '@/runtime/provider-accounts/sign-in/runtime-host-account-sign-in-client'
 import { isLostHostAnswer } from '@/runtime/provider-accounts/sign-in/host-sign-in-lost-answers'
 import type { HostAccountSignInProvider } from '../../../../../../shared/agent-accounts/host-account-sign-in-types'
 import type { RuntimeClientTarget } from '../../../../../../shared/remote-runtime/host-catalog/runtime-client-target'
@@ -41,7 +44,7 @@ export function cancelAccountAddition(
   cancelLocal: () => Promise<unknown>
 ): Promise<unknown> {
   const target = additions.get(provider)?.target
-  return target?.kind === 'environment'
+  return target && (target.kind === 'environment' || hasHostAccountSignIn(target, provider))
     ? cancelHostAccountSignIn(target, provider).catch(showHostCancelFailure)
     : cancelLocal()
 }
@@ -52,6 +55,9 @@ export function accountAdditionShownInPrompt(
   shown: RuntimeClientTarget
 ): boolean {
   const target = additions.get(provider)?.target
+  if (target?.kind === 'local') {
+    return shown.kind === 'local' && hasHostAccountSignIn(target, provider)
+  }
   return (
     target?.kind === 'environment' &&
     shown.kind === 'environment' &&

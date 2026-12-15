@@ -203,7 +203,7 @@ export function configureDevUserDataPath(isDev: boolean): void {
     // Isolate each E2E launch from persisted profiles while leaving the real packaged profile untouched.
     const e2eHomeDir = process.env.ORCA_E2E_HOME_DIR ?? join(e2eConfig.userDataDir, 'home')
     // Imports can resolve homedir before Electron readiness; reject launches outside disposable Node home.
-    if (!areSameE2EHomePath(homedir(), e2eHomeDir)) {
+    if (!areSameHomePath(homedir(), e2eHomeDir)) {
       throw new Error('Refusing to start E2E outside its disposable home boundary')
     }
     // macOS Electron reads home from the native user database, so set it before building Codex paths.
@@ -220,6 +220,13 @@ export function configureDevUserDataPath(isDev: boolean): void {
   const overrideUserDataPath = process.env.ORCA_DEV_USER_DATA_PATH
   if (overrideUserDataPath) {
     // Why: run-electron-vite-dev.mjs resolves a per-worktree (or shared orca-dev) profile here; repros also pass isolated ones.
+    const overrideHomeDir = process.env.ORCA_DEV_HOME_DIR
+    if (overrideHomeDir) {
+      if (!areSameHomePath(homedir(), overrideHomeDir)) {
+        throw new Error('Refusing to start Orca dev outside its configured home')
+      }
+      app.setPath('home', overrideHomeDir)
+    }
     app.setPath('userData', overrideUserDataPath)
     return
   }
@@ -227,7 +234,7 @@ export function configureDevUserDataPath(isDev: boolean): void {
   app.setPath('userData', join(app.getPath('appData'), 'orca-dev'))
 }
 
-function areSameE2EHomePath(left: string, right: string): boolean {
+function areSameHomePath(left: string, right: string): boolean {
   const normalizedLeft = resolve(left)
   const normalizedRight = resolve(right)
   return process.platform === 'win32'

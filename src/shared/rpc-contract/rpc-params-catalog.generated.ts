@@ -836,6 +836,7 @@ import {
   RunUseParams
 } from './orchestration/orchestration-runs-params'
 import {
+  WorkerConfigureParams,
   WorkerDispatchParams,
   WorkerReadParams
 } from './orchestration/orchestration-worker-control-params'
@@ -1089,6 +1090,7 @@ import {
   AgentSessionMcpAppReadResourceParams
 } from './structured-agent-session/structured-agent-session-mcp-app-params'
 import { AgentSessionMcpParams } from './structured-agent-session/structured-agent-session-mcp-params'
+import { SessionNotificationMuteParams } from './structured-agent-session/structured-agent-session-notification-mute-params'
 import {
   AcknowledgeAttentionParams,
   AgentsParams,
@@ -1368,6 +1370,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'agentSession.cancel': CancelParams,
   'agentSession.cancelUsageLimitContinue': CancelUsageLimitContinueParams,
   'agentSession.close': OptionsParams,
+  'agentSession.closeIdle': OptionsParams,
   'agentSession.commands': CommandsParams,
   'agentSession.continuationContext': ContinuationContextParams,
   'agentSession.continueInterrupted': ContinueInterruptedParams,
@@ -1417,6 +1420,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'agentSession.rewindCheckpoint': RewindCheckpointParams,
   'agentSession.send': SendParams,
   'agentSession.sendRecorded': SendRecordedParams,
+  'agentSession.setNotificationMute': SessionNotificationMuteParams,
   'agentSession.setOption': SetOptionParams,
   'agentSession.setTargetSelection': SetTargetSelectionParams,
   'agentSession.signInEnv': OptionsParams,
@@ -2206,6 +2210,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'mcpServers.setWorkspaces': McpServerSetWorkspaces,
   'mcpServers.signIn.cancel': McpServerSignInFlow,
   'mcpServers.signIn.finish': McpServerSignInFinish,
+  'mcpServers.signIn.open': McpServerTarget,
   'mcpServers.signIn.start': McpServerSignInStart,
   'mcpServers.signIn.wait': McpServerSignInWait,
   'mcpServers.signOut': McpServerTarget,
@@ -2297,6 +2302,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'orchestration.workerApprovalsUnsubscribe': WorkerApprovalsUnsubscribeParams,
   'orchestration.workerAutoClose': OrchestrationWorkerSubjectParams,
   'orchestration.workerChatTouch': OrchestrationWorkerSubjectParams,
+  'orchestration.workerConfigure': WorkerConfigureParams,
   'orchestration.workerDockAcknowledge': WorkerDockAcknowledge,
   'orchestration.workerDockRead': WorkerDockRead,
   'orchestration.workerDockResult': WorkerDockResultRead,

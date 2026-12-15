@@ -1,5 +1,7 @@
 // Commit an in-chat harness switch once the outgoing harness owes no work.
 
+import { createHash } from 'node:crypto'
+
 import { agentJournalSubmissionKey } from '../../../../shared/agent-session/journal/agent-session-journal-item-key'
 import type { AgentJournalMessageItem } from '../../../../shared/agent-session/journal/agent-session-journal-types'
 import type { AgentSessionRecord } from '../../../../shared/agent-session/lifecycle/agent-session-record'
@@ -104,24 +106,66 @@ export async function sessionOwesWorkForProviderSwitch(
   sessionId: string,
   session: StructuredAgentSessionHostSession
 ): Promise<boolean> {
+  const sessionTag = createHash('sha256').update(sessionId).digest('hex').slice(0, 12)
+  const report = (stage: string, elapsedMs?: number): void => {
+    try {
+      context.deps.logger.warn('provider switch is waiting', {
+        scope: 'provider-switch-gate',
+        sessionTag,
+        stage,
+        ...(elapsedMs === undefined ? {} : { elapsedMs })
+      })
+    } catch {
+      // Diagnostics must never change delivery behavior.
+    }
+  }
+  const observe = async <T>(stage: string, operation: () => Promise<T>): Promise<T> => {
+    const startedAt = Date.now()
+    const timer = setTimeout(() => report(stage, Date.now() - startedAt), 5000)
+    timer.unref?.()
+    try {
+      return await operation()
+    } finally {
+      clearTimeout(timer)
+      const elapsedMs = Date.now() - startedAt
+      if (elapsedMs >= 5000) {
+        report(`${stage}-completed`, elapsedMs)
+      }
+    }
+  }
+  if (context.startFlights?.get(sessionId)) {
+    report('start-flight')
+    return true
+  }
+  if (await observe('read-stopping', () => context.readStopping(sessionId))) {
+    report('stop-settling')
+    return true
+  }
   if (
-    context.startFlights?.get(sessionId) ||
-    (await context.readStopping(sessionId)) ||
     session.child?.phase === 'starting' ||
     session.child?.close
   ) {
+    report(session.child?.phase === 'starting' ? 'child-starting' : 'child-closing')
     return true
   }
   const workHost = { store: context.deps.store, sessions: context.sessions }
-  const { state } = await readHostStructuredAgentSessionWork(workHost, sessionId, { kind: 'state' })
+  const { state } = await observe('read-current-work', () =>
+    readHostStructuredAgentSessionWork(workHost, sessionId, { kind: 'state' })
+  )
   if (
     state.activeTurn !== null ||
     state.owedEnteredSubmissions.length > 0 ||
     state.commandAdmission.promptPending
   ) {
+    const stage = state.activeTurn !== null
+      ? 'active-turn'
+      : state.owedEnteredSubmissions.length > 0
+        ? 'owed-submissions'
+        : 'pending-prompt'
+    report(stage)
     return true
   }
-  return structuredAgentSessionChildOwesWork({
+  const childOwesWork = await observe('read-child-work', () => structuredAgentSessionChildOwesWork({
     currentWork: () =>
       readHostStructuredAgentSessionWork(workHost, sessionId, { kind: 'child-work' }),
     childWork: () => context.readChildWork(sessionId),
@@ -133,7 +177,11 @@ export async function sessionOwesWorkForProviderSwitch(
     providerHoldsDispatch: () =>
       context.deps.adapter.holdsDispatch?.(sessionId) === true ||
       (session.child?.heldSends?.()?.size ?? 0) > 0
-  })
+  }))
+  if (childOwesWork) {
+    report('child-owes-work')
+  }
+  return childOwesWork
 }
 
 export async function commitProviderSwitchOnRecord(

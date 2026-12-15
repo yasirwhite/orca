@@ -161,7 +161,10 @@ export async function prepareLocalCommitMessageAgentEnv(
 
     if (agentId === 'claude' && resolvers.prepareForClaudeLaunch) {
       const preparation = await resolvers.prepareForClaudeLaunch(target)
-      const env = applyClaudeEnvPatch({ ...base }, preparation.envPatch)
+      // A background helper never switches the user to metered API billing.
+      const env = preparation.apiKeyAccount
+        ? base
+        : applyClaudeEnvPatch({ ...base }, preparation.envPatch)
       return { ok: true, env }
     }
   } catch (error) {

@@ -16,6 +16,7 @@ import { OAuthUsageError } from './claude-oauth-usage-error'
 import type { ClaudeRateLimitFetchOptions } from './claude-usage-fetch-options'
 import {
   abortedClaudeRateLimitResult,
+  claudeApiKeyUsageResult,
   CLAUDE_NON_SUBSCRIPTION_USAGE_MESSAGE,
   makeClaudeUsageResult
 } from './claude-usage-result'
@@ -39,6 +40,9 @@ export async function fetchActiveClaudeRateLimits(
 async function readActiveClaudeRateLimits(
   options?: ClaudeRateLimitFetchOptions
 ): Promise<ProviderRateLimits> {
+  if (options?.authPreparation?.apiKeyAccount) {
+    return claudeApiKeyUsageResult()
+  }
   const usageError = options?.authPreparation?.usageError
   if (usageError) {
     return makeClaudeUsageResult('error', usageError, {

@@ -134,8 +134,12 @@ export function buildCodexStatusSwitchGroups(
           id: account.id,
           label: getCodexAccountDisplayLabel(account, accountsForTarget),
           name: getManagedAccountPrimaryLabel(account),
+          isApiKey: account.authMethod === 'api-key',
           detail:
             [
+              account.authMethod === 'api-key'
+                ? translate('accounts.codex.apiKey.billing', 'API billing')
+                : null,
               account.displayName ? account.email : null,
               getCodexAccountDisplayDetail(account, accountsForTarget)
             ]

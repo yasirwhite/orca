@@ -15,9 +15,11 @@ import type {
 import type { ZcodePlanCredentialsStatus } from '../../../shared/agent-accounts/usage-credentials/zcode-plan-sites'
 import type { MiniMaxCredentialsStatus } from '../../../shared/agent-accounts/usage-credentials/minimax-credentials-status'
 import type { DeepSeekCredentialsStatus } from '../../../shared/agent-accounts/usage-credentials/deepseek-credentials-status'
+import type { HostAccountSignInTransport } from '../../../shared/agent-accounts/host-account-sign-in-run'
 
 export type CodexAccountsApi = {
   list: () => Promise<CodexRateLimitAccountsState>
+  saveApiKey: (args: { apiKey: string; accountId?: string }) => Promise<CodexRateLimitAccountsState>
   add: (args?: {
     runtime?: 'host' | 'wsl'
     wslDistro?: string | null
@@ -56,6 +58,9 @@ export type CodexAccountsApi = {
 
 export type ClaudeAccountsApi = {
   list: () => Promise<ClaudeRateLimitAccountsState>
+  addApiKey: (args: { apiKey: string; accountId?: string }) => Promise<ClaudeRateLimitAccountsState>
+  /** Native Windows account sign-in via this Electron window, never a remote host. */
+  localSignIn?: Pick<HostAccountSignInTransport, 'start' | 'wait' | 'submitCode' | 'cancel'>
   add: (args?: {
     runtime?: 'host' | 'wsl'
     wslDistro?: string | null

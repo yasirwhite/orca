@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- Reader request handling and timing must share the worker lifecycle. */
 import { legacyProofReply } from './journal-legacy-proof-reply'
 import { measureJournalConversionStorage } from './journal-conversion-storage'
 import { JournalForkPreparation } from './journal-fork-preparation'
@@ -41,20 +42,37 @@ const conversions = new Map<number, JournalDomainImport['pages']>()
 const replyCredit = ReplyCredit.parseJournalReaderReplyCreditGrant(workerData.replyCredit)
 let requests = Promise.resolve()
 const snapshotTimer = new SlowSnapshotTimer()
+let pointQueryMs: number | undefined
+let pointImportMs: number | undefined
+let pointSqlMs: number | undefined
 function reply(message: JournalSqlReaderReply): void {
+  const replyStartedAt = performance.now()
   // No getter crosses to main: anything still lazy is restored before it is measured.
   settleJournalLazyOutputs(message)
   // An oversized reply fails its request instead of the receiving thread running out of memory.
   const { reply: limited, bytes } = measureJournalReaderReply(message)
   const timed = snapshotTimer.attach(limited)
+  const diagnosed =
+    timed.snapshotMs !== undefined && pointQueryMs !== undefined
+      ? {
+          ...timed,
+          queryMs: pointQueryMs,
+          replyMs: performance.now() - replyStartedAt,
+          importMs: pointImportMs,
+          sqlMs: pointSqlMs
+        }
+      : timed
+  pointQueryMs = undefined
+  pointImportMs = undefined
+  pointSqlMs = undefined
   // Releases free other readers' state, so they never wait behind credit.
   if (bytes === undefined || !replyCredit || timed.type === 'released') {
-    port.postMessage(timed)
+    port.postMessage(diagnosed)
     return
   }
   const granted = takeJournalReaderReplyCredit(replyCredit, bytes)
   try {
-    port.postMessage({ ...timed, bytes, ...(granted ? {} : { creditWaitExpired: true }) })
+    port.postMessage({ ...diagnosed, bytes, ...(granted ? {} : { creditWaitExpired: true }) })
   } catch (error) {
     // Main will never see this reply, so it can never return the credit.
     ReplyCredit.returnJournalReaderReplyCredit(replyCredit, bytes)
@@ -185,20 +203,31 @@ async function handle(id: number, operation: JournalSqlReaderRequest['operation'
           ...readJournalDomainHistoryFrame(db, operation.request, operation.work)
         })
         break
-      case 'point':
+      case 'point': {
+        const queryStartedAt = performance.now()
+        const result =
+          operation.request.operation.kind === 'find-texts'
+            ? await readJournalSqlFindTexts(
+                db,
+                operation.request.sessionId,
+                operation.request.operation,
+                (phase, elapsedMs) => {
+                if (phase === 'import') {
+                  pointImportMs = elapsedMs
+                } else {
+                  pointSqlMs = elapsedMs
+                }
+                }
+              )
+            : readJournalSqlPoint(db, operation.request)
+        pointQueryMs = performance.now() - queryStartedAt
         reply({
           type: 'point',
           id,
-          result:
-            operation.request.operation.kind === 'find-texts'
-              ? await readJournalSqlFindTexts(
-                  db,
-                  operation.request.sessionId,
-                  operation.request.operation
-                )
-              : readJournalSqlPoint(db, operation.request)
+          result
         })
         break
+      }
       case 'database':
         reply({ type: 'database', id, result: readJournalSqlDatabase(db, operation.operation) })
         break

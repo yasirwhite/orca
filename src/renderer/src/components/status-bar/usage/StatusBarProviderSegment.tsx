@@ -322,11 +322,13 @@ export function ProviderSegment({
     )
   }
 
-  if (p.status === 'unavailable') {
+  if (p.status === 'unavailable' || p.usageMetadata?.apiKeyBilling) {
     return (
       <span className={`${chipClass} text-muted-foreground`} title={chipTitle}>
         <ProviderIcon provider={provider} size={12} />
-        <span>--</span>
+        <span>
+          {p.usageMetadata?.apiKeyBilling && !compact ? getProviderUsageStatusLabel(p, t) : '--'}
+        </span>
       </span>
     )
   }

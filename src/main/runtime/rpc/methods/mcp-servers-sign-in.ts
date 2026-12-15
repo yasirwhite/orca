@@ -14,11 +14,13 @@ import {
   startBotToolSignInAttempt,
   waitBotToolSignInAttempt
 } from '../../../bots/tool-oauth/bot-tool-sign-in-attempts'
+import { connectBotToolSignIn } from '../../../bots/tool-oauth/bot-tool-sign-in-flows'
 import {
   mcpServerSignInKey,
   noSignIn,
   signOutMcpServer
 } from '../../../mcp-servers/mcp-host-list-sign-in'
+import { McpServersError } from '../../../mcp-servers/mcp-servers-error'
 import { rpcCallerOperationKey } from '../callers/rpc-caller-identity'
 import { defineMethod, type RpcContext } from '../core'
 import { inHostWords } from './bots-tools-owned-sign-in'
@@ -33,6 +35,36 @@ function signInOwner(context: RpcContext): string {
 }
 
 export const MCP_SERVER_SIGN_IN_METHODS = [
+  defineMethod({
+    name: 'mcpServers.signIn.open',
+    permission: 'accounts-admin',
+    share: 'not-shared',
+    params: McpServerTarget,
+    handler: async (params, context) => {
+      // Only the owner-token runtime socket can open an OAuth page on this desktop.
+      if (
+        context.caller?.kind !== 'local-cli' ||
+        context.callerScope?.kind !== 'owner' ||
+        context.pairedDeviceId !== undefined ||
+        context.plugin
+      ) {
+        throw new McpServersError(
+          'mcp_server_not_for_caller',
+          'Open this sign-in from the local Orca owner CLI.'
+        )
+      }
+      return onHost(context, () =>
+        inHostWords(async () => {
+          const key = await mcpServerSignInKey(params.id, undefined, { signal: context.signal })
+          if (!key) {
+            throw noSignIn()
+          }
+          await connectBotToolSignIn(key)
+          return { opened: true as const }
+        })
+      )
+    }
+  }),
   defineMethod({
     name: 'mcpServers.signIn.start',
     permission: 'workspace',

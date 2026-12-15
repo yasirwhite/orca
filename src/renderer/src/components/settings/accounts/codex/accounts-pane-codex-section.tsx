@@ -1,4 +1,8 @@
-import { AlertTriangle } from 'lucide-react'
+import { useState } from 'react'
+import { AlertTriangle, KeyRound } from 'lucide-react'
+import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
+import { ProviderApiKeyDialog } from '../claude/ClaudeApiKeyDialog'
+import { Button } from '../../../ui/button'
 import { translate } from '@/i18n/i18n'
 import type { Translate } from '@/i18n/use-translate'
 import { OpenAIIcon } from '../../../status-bar/accounts/provider-icons'
@@ -32,6 +36,7 @@ function CodexAccounts({
   t: Translate
   intlLocale?: string
 }) {
+  const [apiKeyDialog, setApiKeyDialog] = useState<{ accountId?: string } | null>(null)
   const name = 'Codex'
   const { query, match } = useAccountFilter(name)
   const summary = managedProviderSummary(model, 'codex', t)
@@ -63,10 +68,12 @@ function CodexAccounts({
     codexConfigSyncWarning,
     isRemoteAccountScope,
     accountOwner,
+    runCodexAccountAction,
     systemCodexMissingSignIn,
     visibleCodexAccounts,
     wslCapabilitiesLoading
   } = model
+  const canManageApiKey = accountOwner.kind === 'local' && accountRuntime.runtime === 'host' && !isWebClientLocation()
   const systemLabel = t('auto.components.settings.AccountsPane.f2a265f8c7', 'System default')
   const showSystem = match(
     systemLabel,
@@ -93,6 +100,16 @@ function CodexAccounts({
         </span>
       }
     >
+      {canManageApiKey && apiKeyDialog ? (
+        <ProviderApiKeyDialog provider="codex" replacing={apiKeyDialog.accountId !== undefined} onClose={() => setApiKeyDialog(null)}
+          onSave={(apiKey) => runCodexAccountAction('saving-api-key', () => window.api.codexAccounts.saveApiKey({ apiKey, accountId: apiKeyDialog.accountId }))}
+        />
+      ) : null}
+      {canManageApiKey ? (
+        <Button variant="outline" size="xs" disabled={codexAction !== 'idle' || wslCapabilitiesLoading || accountRuntimeUnavailable} onClick={() => setApiKeyDialog({})}>
+          <KeyRound className="size-3" />{t('accounts.codex.apiKey.addButton', 'Add API key')}
+        </Button>
+      ) : null}
       <div
         data-settings-search-title={t(
           'auto.components.settings.AccountsPane.bd16d363ed',
@@ -183,7 +200,7 @@ function CodexAccounts({
                 </AccountCardPlaceholder>
               }
               renderAccount={(account, handle) =>
-                renderCodexAccountRow(account, model, t, intlLocale, handle)
+                renderCodexAccountRow(account, model, t, intlLocale, handle, canManageApiKey ? () => setApiKeyDialog({ accountId: account.id }) : undefined)
               }
             />
             {showSystem && renderCodexSystemDefaultButton(model, t)}

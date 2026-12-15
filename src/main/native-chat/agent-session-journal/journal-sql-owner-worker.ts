@@ -213,7 +213,7 @@ export function rejectPendingJournalSqlRequests(
 }
 
 export function settleJournalSqlResponse(
-  response: Exclude<JournalSqlResponse, { type: 'ready' }>,
+  response: Exclude<JournalSqlResponse, { type: 'ready' | 'writer-diagnostic' }>,
   pendingMap: Map<number, PendingJournalSqlRequest>,
   deps: {
     stalls: JournalSqlWriterStallReport

@@ -5,6 +5,7 @@ import { normalizeRuntimePathForComparison } from '../../../shared/file-access/c
 import type { GlobalSettings } from '../../../shared/settings/global-settings-types'
 import type { CodexAccountSelectionTarget } from '../../../shared/agent-accounts/codex/codex-selection-lane'
 import { isCodexSubscriptionAuth } from './codex-account-identity'
+import { isCodexApiKeyHome } from '../../codex/configuration/homes/codex-api-key-home'
 
 const AUTH_READY_TIMEOUT_MS = 1_500
 const AUTH_READY_RETRY_MS = 25
@@ -49,12 +50,14 @@ export function isCodexHomeAuthReadyForLaunch(args: {
   settings: GlobalSettings | undefined
   target: CodexAccountSelectionTarget
 }): boolean {
-  return (
-    args.target.runtime !== 'host' ||
-    !args.codexHomePath ||
-    !isManagedHostCodexHome(args.codexHomePath, args.settings) ||
-    hasStoredCodexCredential(join(args.codexHomePath, 'auth.json'))
-  )
+  if (args.target.runtime !== 'host' || !args.codexHomePath) {
+    return true
+  }
+  const account = managedHostCodexAccount(args.codexHomePath, args.settings)
+  if (account?.authMethod === 'api-key') {
+    return isCodexApiKeyHome(args.codexHomePath)
+  }
+  return !account || hasStoredCodexCredential(join(args.codexHomePath, 'auth.json'))
 }
 
 async function waitForStoredCodexCredential(authPath: string): Promise<boolean> {
@@ -72,17 +75,12 @@ async function waitForStoredCodexCredential(authPath: string): Promise<boolean> 
   return false
 }
 
-function isManagedHostCodexHome(
-  codexHomePath: string,
-  settings: GlobalSettings | undefined
-): boolean {
+function managedHostCodexAccount(codexHomePath: string, settings: GlobalSettings | undefined) {
   const expected = normalizeRuntimePathForComparison(codexHomePath)
-  return (
-    settings?.codexManagedAccounts?.some(
-      (account) =>
-        account.managedHomeRuntime !== 'wsl' &&
-        normalizeRuntimePathForComparison(account.managedHomePath) === expected
-    ) === true
+  return settings?.codexManagedAccounts?.find(
+    (account) =>
+      account.managedHomeRuntime !== 'wsl' &&
+      normalizeRuntimePathForComparison(account.managedHomePath) === expected
   )
 }
 

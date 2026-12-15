@@ -70,6 +70,7 @@ export function toCodexManagedAccountSummary(
   return {
     id: account.id,
     email: account.email,
+    ...(account.authMethod === 'api-key' ? { authMethod: 'api-key' } : {}),
     ...(displayName ? { displayName } : {}),
     managedHomeRuntime: account.managedHomeRuntime ?? 'host',
     wslDistro: account.wslDistro ?? null,

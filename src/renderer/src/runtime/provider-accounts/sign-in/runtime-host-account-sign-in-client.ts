@@ -33,7 +33,7 @@ const CANCELLED_MESSAGE: Record<HostAccountSignInProvider, string> = {
 
 /** Per-provider host sign-in: checking → running. Register before await so Cancel persists until host names/acknowledges its flow. Pin original pairing so another machine never receives the code. */
 type Attempt = {
-  owner: EnvironmentTarget
+  owner: RuntimeClientTarget
   provider: HostAccountSignInProvider
   /** The saved account to re-authenticate; undefined adds a new one. */
   accountId: string | undefined
@@ -47,8 +47,8 @@ type Attempt = {
 const attempts = new Map<string, Attempt>()
 const listeners = new Set<() => void>()
 
-const keyOf = (owner: EnvironmentTarget, provider: HostAccountSignInProvider): string =>
-  `${owner.environmentId}\u0000${provider}`
+const keyOf = (owner: RuntimeClientTarget, provider: HostAccountSignInProvider): string =>
+  `${owner.kind === 'environment' ? `environment:${owner.environmentId}` : 'local'}\u0000${provider}`
 
 function notify(): void {
   for (const listener of listeners) {
@@ -85,42 +85,53 @@ function transportFor(
   }
 }
 
-async function follow(attempt: Attempt): Promise<HostAccountSignInStatus> {
-  const pairingRevision = captureRuntimeEnvironmentRequestRevision(attempt.owner.environmentId)
+async function environmentTransportFor(
+  owner: EnvironmentTarget,
+  provider: HostAccountSignInProvider,
+  accountId: string | undefined
+): Promise<HostAccountSignInTransport> {
+  const pairingRevision = captureRuntimeEnvironmentRequestRevision(owner.environmentId)
   const proof = await runtimeEnvironmentCapabilityProof(
-    attempt.owner.environmentId,
-    attempt.accountId
-      ? HOST_ACCOUNT_REAUTH_RUNTIME_CAPABILITY
-      : HOST_ACCOUNT_SIGN_IN_RUNTIME_CAPABILITY
+    owner.environmentId,
+    accountId ? HOST_ACCOUNT_REAUTH_RUNTIME_CAPABILITY : HOST_ACCOUNT_SIGN_IN_RUNTIME_CAPABILITY
   )
   if (!proof.supported) {
     throw new Error(
-      attempt.accountId
+      accountId
         ? 'This server runs an older Orca that cannot re-authenticate accounts from here. Update Orca on that server, or remove the account and add it again.'
         : 'This server runs an older Orca that cannot add accounts from here. Update Orca on that server, or run `orca account add` in a terminal there.'
     )
   }
+  return transportFor(owner, provider, pairingRevision, accountId ? proof.runtimeId : undefined)
+}
+
+async function follow(attempt: Attempt): Promise<HostAccountSignInStatus> {
+  let transport: HostAccountSignInTransport
+  if (attempt.owner.kind === 'local') {
+    const local = window.api.claudeAccounts.localSignIn
+    if (!local || attempt.provider !== 'claude') {
+      throw new Error('Local Claude sign-in is unavailable in this window.')
+    }
+    transport = {
+      ...local,
+      isLostAnswer: () => false,
+      failureText: hostAccountSignInFailureText,
+      cancelledText: CANCELLED_MESSAGE.claude
+    }
+  } else {
+    transport = await environmentTransportFor(attempt.owner, attempt.provider, attempt.accountId)
+  }
   if (attempt.cancelRequested) {
     throw new Error(CANCELLED_MESSAGE[attempt.provider])
   }
-  const run = new HostAccountSignInRun(
-    attempt.provider,
-    attempt.accountId,
-    transportFor(
-      attempt.owner,
-      attempt.provider,
-      pairingRevision,
-      attempt.accountId ? proof.runtimeId : undefined
-    ),
-    notify
-  )
+  const run = new HostAccountSignInRun(attempt.provider, attempt.accountId, transport, notify)
   attempt.run = run
   return run.run()
 }
 
 /** Starts a sign-in on `owner`, or joins the same one this client already runs there. */
 function runHostAccountSignIn(
-  owner: EnvironmentTarget,
+  owner: RuntimeClientTarget,
   provider: HostAccountSignInProvider,
   accountId: string | undefined
 ): Promise<HostAccountSignInStatus> {
@@ -168,9 +179,9 @@ function runHostAccountSignIn(
 }
 
 /** The one server this client is signing `provider` in on, wherever Settings now points. */
-export function runningHostAccountSignInOwner(
+function runningHostAccountSignInOwner(
   provider: HostAccountSignInProvider
-): EnvironmentTarget | null {
+): RuntimeClientTarget | null {
   for (const attempt of attempts.values()) {
     if (attempt.provider === provider) {
       return attempt.owner
@@ -184,7 +195,7 @@ export function hasHostAccountSignIn(
   owner: RuntimeClientTarget,
   provider: HostAccountSignInProvider
 ): boolean {
-  return owner.kind === 'environment' && attempts.has(keyOf(owner, provider))
+  return attempts.has(keyOf(owner, provider))
 }
 
 export function subscribeHostAccountSignIns(listener: () => void): () => void {
@@ -196,14 +207,12 @@ export function readHostAccountSignIn(
   owner: RuntimeClientTarget,
   provider: HostAccountSignInProvider
 ): HostAccountSignInStatus | null {
-  return owner.kind === 'environment'
-    ? (attempts.get(keyOf(owner, provider))?.run?.status ?? null)
-    : null
+  return attempts.get(keyOf(owner, provider))?.run?.status ?? null
 }
 
 /** Adds a Claude account on `owner`, or re-authenticates `accountId`: its login runs there, and this client relays the code. */
 export async function signInClaudeAccountOnHost(
-  owner: EnvironmentTarget,
+  owner: RuntimeClientTarget,
   accountId?: string
 ): Promise<ClaudeRateLimitAccountsState> {
   const status = await runHostAccountSignIn(owner, 'claude', accountId)
@@ -230,7 +239,7 @@ export async function submitHostAccountSignInCode(
   provider: HostAccountSignInProvider,
   code: string
 ): Promise<void> {
-  const attempt = owner.kind === 'environment' ? attempts.get(keyOf(owner, provider)) : undefined
+  const attempt = attempts.get(keyOf(owner, provider))
   if (!attempt?.run || attempt.cancelRequested) {
     throw new Error(NOT_ACTIVE)
   }
@@ -245,7 +254,7 @@ export async function cancelHostAccountSignIn(
   owner: RuntimeClientTarget,
   provider: HostAccountSignInProvider
 ): Promise<boolean> {
-  const attempt = owner.kind === 'environment' ? attempts.get(keyOf(owner, provider)) : undefined
+  const attempt = attempts.get(keyOf(owner, provider))
   if (!attempt) {
     return false
   }

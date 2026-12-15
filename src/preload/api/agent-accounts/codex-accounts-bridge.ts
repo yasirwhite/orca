@@ -4,6 +4,8 @@ import type { PreloadApi } from '../../api-types'
 
 export const codexAccountsApi = {
   list: () => ipcRenderer.invoke('codexAccounts:list'),
+  saveApiKey: (args: { apiKey: string; accountId?: string }) =>
+    ipcRenderer.invoke('codexAccounts:saveApiKey', args),
   add: (args?: { runtime?: 'host' | 'wsl'; wslDistro?: string | null }) =>
     ipcRenderer.invoke('codexAccounts:add', args),
   cancelPendingLogin: (): Promise<boolean> =>

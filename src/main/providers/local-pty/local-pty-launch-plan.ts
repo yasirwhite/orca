@@ -22,6 +22,10 @@ import { buildWindowsPowerShellSpawnAttempts } from '../shell-launch/windows/she
 import { resolveWindowsShellLaunchArgs } from '../shell-launch/windows/shell-args'
 import { assertSafeAgentStartupCwd } from '../working-directory/default-cwd'
 import type { PtySpawnOptions } from '../pty/provider-contract'
+import {
+  assertDirectClaudeProcess,
+  recognizeDirectClaudeProcess
+} from '../pty/direct-claude-process'
 
 type WslLaunchContext = { distro: string; treatPosixCwdAsWsl: true }
 type LocalPtyLaunchSeed = {
@@ -225,6 +229,22 @@ export function createLocalPtyLaunchPlan(
       wslInfo !== null
         ? getWslContextFromPreferredDistro(wslInfo.distro)
         : (worktreeWslContext ?? preferredWslContext)
+  }
+  if (args.directProcess !== undefined) {
+    assertDirectClaudeProcess(args.directProcess, args.launchAgent, process.platform, args.command)
+    assertSafeAgentStartupCwd(cwd, 'claude')
+    if (seed.launchWslContext || wslInfo) {
+      throw new Error('Unsupported direct Claude terminal launch.')
+    }
+    seed.startupAgentRecognition = recognizeDirectClaudeProcess(args.directProcess)
+    return finalizeLocalPtyLaunchPlan(seed, {
+      shellPath: args.directProcess.executable,
+      shellArgs: args.directProcess.argv,
+      effectiveCwd: cwd,
+      validationCwd: cwd,
+      startupCommandDeliveredInShellArgs: true,
+      windowsFallbackAttempts: []
+    })
   }
   if (wslInfo) {
     const shellPath = 'wsl.exe'

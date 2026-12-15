@@ -1,4 +1,4 @@
-import { LogIn } from 'lucide-react'
+import { KeyRound, LogIn } from 'lucide-react'
 import { LoadingSpinner } from '../../../ui/LoadingSpinner'
 import type { ClaudeRateLimitAccountsState } from '../../../../../../shared/agent-accounts/managed-account-types'
 import { getManagedAccountPrimaryLabel } from '../../../../../../shared/agent-accounts/managed-account-display-names'
@@ -19,6 +19,7 @@ import {
 } from '../scope/accounts-pane-runtime'
 import { renameTargetFor, type AccountsPaneSectionModel } from '../accounts-pane-types'
 import {
+  canOfferLocalClaudeCodeSignIn,
   canOfferClaudeSignInLink,
   ClaudeSignInLinkMenu,
   withCopiedClaudeLink
@@ -36,7 +37,8 @@ export function renderClaudeAccountRow(
   model: AccountsPaneSectionModel,
   t: Translate = translate,
   intlLocale?: string,
-  orderHandle?: React.ReactNode
+  orderHandle?: React.ReactNode,
+  onReplaceApiKey?: () => void
 ): React.JSX.Element {
   const {
     accountOwner,
@@ -66,10 +68,17 @@ export function renderClaudeAccountRow(
   const isBusy = claudeAction !== 'idle' || accountRuntimeUnavailable
   const isEditing = renameTarget?.provider === 'claude' && renameTarget.id === account.id
   const isRenaming = renamingAccountKeys.has(`claude:${account.id}`)
+  const isApiKey = account.authMethod === 'api-key'
   const accountRuntimeView = getProviderAccountRuntime(account)
-  const pauseControl = accountRuntimeView.runtime === 'host' ? model.pausedAccounts : undefined
+  const pauseControl =
+    !isApiKey && accountRuntimeView.runtime === 'host' ? model.pausedAccounts : undefined
   const isPaused = pauseControl?.isPaused('claude', account.id) === true
-  const accountLabel = getManagedAccountPrimaryLabel(account)
+  const apiKeyLabel = isApiKey
+    ? t('accounts.claude.apiKey.accountLabel', 'Anthropic API key')
+    : null
+  const accountLabel = getManagedAccountPrimaryLabel(
+    apiKeyLabel ? { ...account, email: apiKeyLabel } : account
+  )
   const clearRenameTarget = (): void =>
     setRenameTarget((current) =>
       current?.provider === 'claude' && current.id === account.id ? null : current
@@ -109,12 +118,14 @@ export function renderClaudeAccountRow(
   // A named row keeps its sign-in email visible, most of all when it needs signing in.
   const namedEmail = account.displayName ? account.email : null
   const organization = getClaudeAccountOrganizationLabel(account, t)
-  const reauthenticate = (copyLink: boolean): Promise<void> =>
+  const offersLocalCodeSignIn =
+    !isRemoteAccountScope && canOfferLocalClaudeCodeSignIn(accountRuntimeView.runtime)
+  const reauthenticate = (copyLink: boolean, openConsole = false): Promise<void> =>
     runClaudeAccountAction(
       `reauth:${account.id}`,
       () =>
         // A server's login runs there; its prompt in this section relays the link and code.
-        accountOwner.kind === 'environment'
+        accountOwner.kind === 'environment' || (offersLocalCodeSignIn && !openConsole)
           ? signInClaudeAccountOnHost(accountOwner, account.id)
           : withCopiedClaudeLink(
               copyLink,
@@ -126,15 +137,19 @@ export function renderClaudeAccountRow(
       accountRuntimeView
     )
 
-  const subtitle = joinAccountDetails(
-    account.needsSignIn
-      ? [
-          namedEmail,
-          organization,
-          t('accounts.claude.signInRequired', 'Sign in again to use this account')
-        ]
-      : [namedEmail, organization, plan]
-  )
+  const subtitle = isApiKey
+    ? account.needsSignIn
+      ? t('accounts.claude.apiKey.replaceRequired', 'Replace the key to use this account')
+      : t('accounts.claude.apiKey.billing', 'API billing')
+    : joinAccountDetails(
+        account.needsSignIn
+          ? [
+              namedEmail,
+              organization,
+              t('accounts.claude.signInRequired', 'Sign in again to use this account')
+            ]
+          : [namedEmail, organization, plan]
+      )
   const runtimeLabel = getClaudeAccountRuntimeLabel(account, accountRuntime.label)
   const identity = joinAccountDetails([
     'Claude',
@@ -146,15 +161,16 @@ export function renderClaudeAccountRow(
       : null,
     runtimeLabel
   ])
-  const lastSignedInTitle = account.lastAuthenticatedAt
-    ? t('accounts.lastSignedInTooltip', 'Last signed in: {{value0}}', {
-        value0: formatAccountTimestamp(account.lastAuthenticatedAt, intlLocale)
-      })
-    : undefined
+  const lastSignedInTitle =
+    !isApiKey && account.lastAuthenticatedAt
+      ? t('accounts.lastSignedInTooltip', 'Last signed in: {{value0}}', {
+          value0: formatAccountTimestamp(account.lastAuthenticatedAt, intlLocale)
+        })
+      : undefined
 
   const signInAgainLabel = t('accounts.claude.signInAgain', 'Sign in again')
   const offersSignInLink = canOfferClaudeSignInLink(accountRuntimeView.runtime)
-  const needsSignIn = account.needsSignIn === true
+  const needsSignIn = !isApiKey && account.needsSignIn === true
   const signInAgainButton = (
     <Button
       type="button"
@@ -193,7 +209,7 @@ export function renderClaudeAccountRow(
         isEditing ? (
           <AccountNameInlineEdit
             displayName={account.displayName ?? null}
-            fallbackLabel={account.email}
+            fallbackLabel={apiKeyLabel ?? account.email}
             t={t}
             onCancel={clearRenameTarget}
             onSave={(displayName) => {
@@ -208,7 +224,7 @@ export function renderClaudeAccountRow(
           accountLabel
         )
       }
-      orderHandle={orderHandle}
+      orderHandle={isApiKey ? undefined : orderHandle}
       stackActions={needsSignIn}
       label={identity}
       selecting={claudeAction === `select:${account.id}`}
@@ -233,7 +249,7 @@ export function renderClaudeAccountRow(
         </>
       }
       usage={
-        account.needsSignIn ? undefined : (
+        isApiKey || account.needsSignIn ? undefined : (
           <AccountCardUsage
             provider="claude"
             reading={reading}
@@ -254,15 +270,33 @@ export function renderClaudeAccountRow(
       selectDisabled={isBusy}
       actions={
         <>
+          {isApiKey && onReplaceApiKey ? (
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              disabled={isBusy}
+              onClick={(event) => {
+                event.stopPropagation()
+                onReplaceApiKey()
+              }}
+            >
+              <KeyRound />
+              {t('accounts.claude.apiKey.replaceButton', 'Replace key')}
+            </Button>
+          ) : null}
           {needsSignIn ? (
-            offersSignInLink ? (
+            offersSignInLink || offersLocalCodeSignIn ? (
               <ButtonGroup>
                 {signInAgainButton}
                 <ClaudeSignInLinkMenu
                   variant="outline"
                   className="size-7"
                   disabled={isRemoteAccountScope || isBusy}
-                  onCopyLink={() => void reauthenticate(true)}
+                  onCopyLink={offersSignInLink ? () => void reauthenticate(true) : undefined}
+                  onOpenConsole={
+                    offersLocalCodeSignIn ? () => void reauthenticate(false, true) : undefined
+                  }
                 />
               </ButtonGroup>
             ) : (
@@ -288,7 +322,7 @@ export function renderClaudeAccountRow(
                 setRenameTarget(renameTargetFor('claude', account, accountRuntimeView))
             }}
             signInAgain={
-              needsSignIn
+              isApiKey || needsSignIn
                 ? undefined
                 : {
                     label: signInAgainLabel,
@@ -298,7 +332,7 @@ export function renderClaudeAccountRow(
                   }
             }
             copySignInLink={
-              !needsSignIn && offersSignInLink
+              !isApiKey && !needsSignIn && offersSignInLink
                 ? {
                     disabled: isRemoteAccountScope || isBusy,
                     onCopyLink: () => void reauthenticate(true)

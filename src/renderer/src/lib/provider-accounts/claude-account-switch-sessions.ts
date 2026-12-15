@@ -148,6 +148,13 @@ export async function handleRunningClaudeSessionsAfterSwitch(args: {
   const ownerGeneration = nextHostAskGeneration(ownerKey)
   setPrompt(null)
   dismissHostAskToast(HELD_TOAST_ID)
+  if (
+    [args.before, args.after].some(({ state, accountId }) =>
+      state.accounts.some((account) => account.id === accountId && account.authMethod === 'api-key')
+    )
+  ) {
+    return 'show-confirmation'
+  }
   // Why the new list: main read its folders and logins as it applied the switch.
   const host = args.after.state
   // Why: an accepted restart relaunches on whatever is selected when it runs, so it outlives switches.

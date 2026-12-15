@@ -19,6 +19,8 @@ import { claudeStructuredLaunchArgs } from '../structured/launch/claude-structur
 import { AgentModelCatalogUnavailableError } from '../../native-chat/agent-model-catalog/agent-model-catalog-unavailable'
 import { AgentModelCatalogListingStoppedError } from '../../native-chat/agent-model-catalog/agent-model-catalog-failures'
 import { claudeLoginRenewalDue } from '../../claude-accounts/runtime-auth/claude-login-renewal-due'
+import { getClaudeProfileRouter } from '../../claude-accounts/profiles/routing/claude-profile-installed-router'
+import { withClaudeApiKeyLaunchEnv } from '../../claude-accounts/runtime-auth/claude-api-key-launch'
 import { claudeConfigDirEnvPatch } from '../structured/launch/claude-config-dir-pin'
 import {
   envWithPathRelativeTo,
@@ -64,6 +66,25 @@ async function skipWhileLoginRenewalDue(
   }
 }
 
+async function claudeCatalogLaunchEnv(
+  env: Record<string, string>,
+  accountHome: string,
+  cwd: string,
+  args: readonly string[],
+  signal?: AbortSignal
+): Promise<Record<string, string>> {
+  if (getClaudeProfileRouter()?.isApiKeyAccountHome(accountHome)) {
+    return withClaudeApiKeyLaunchEnv(
+      env,
+      accountHome,
+      cwd,
+      args.some((arg) => arg === '--settings' || arg.startsWith('--settings='))
+    )
+  }
+  await skipWhileLoginRenewalDue(env, signal)
+  return env
+}
+
 // Use the session's binary, environment and account for one-shot control requests.
 export async function runClaudeListing(
   deps: ClaudeModelCatalogProbeDeps,
@@ -92,7 +113,13 @@ export async function runClaudeListing(
         request.signal
       )
     : []
-  await skipWhileLoginRenewalDue(env, request.signal)
+  const launchEnv = await claudeCatalogLaunchEnv(
+    env,
+    request.accountHomePath,
+    request.cwd ?? process.cwd(),
+    [...prefixArgs, ...discoveryArgs],
+    request.signal
+  )
   const run = (args: readonly string[]) => {
     request.signal?.throwIfAborted()
     if (request.isCurrent && !request.isCurrent()) {
@@ -107,7 +134,7 @@ export async function runClaudeListing(
       },
       {
         site: request.site,
-        inheritedEnv: withOrcaClaudeChatEntrypoint(env, process.platform),
+        inheritedEnv: withOrcaClaudeChatEntrypoint(launchEnv, process.platform),
         signal: request.signal
       }
     )
@@ -196,7 +223,8 @@ export function createClaudeModelCatalogProbe(
         cwd: listIn ?? process.cwd(),
         env: launchDirectory ? envWithPathRelativeTo(env, launchDirectory) : env,
         configDir,
-        settings: configuredArgs.extraArgs.settings
+        settings: configuredArgs.extraArgs.settings,
+        apiKeyAccount: getClaudeProfileRouter()?.isApiKeyAccountHome(configDir) ?? false
       }),
       identity: {
         command,
@@ -213,7 +241,15 @@ export function createClaudeModelCatalogProbe(
       ): Promise<AgentModelCatalogSuccess> => {
         assertStructuredAgentResolutionCurrent(runOperation)
         signal?.throwIfAborted()
-        await skipWhileLoginRenewalDue(env, signal)
+        // The sealed account key belongs only in the spawned CLI's environment, outside the input
+        // stamp and invocation identity shared by the catalog store.
+        const launchEnv = await claudeCatalogLaunchEnv(
+          env,
+          configDir,
+          launchDirectory ?? listIn ?? process.cwd(),
+          [...prefixArgs, ...userArgs],
+          signal
+        )
         const outcome = await runClaudeBackgroundAttempts({
           agentId: 'claude',
           run: (strictMcp) => {
@@ -238,7 +274,7 @@ export function createClaudeModelCatalogProbe(
                 site: 'claude-model-catalog-probe',
                 // The listing runs from the account folder; relative PATH entries still mean the chat's.
                 inheritedEnv: withOrcaClaudeChatEntrypoint(
-                  launchDirectory ? envWithPathRelativeTo(env, launchDirectory) : env,
+                  launchDirectory ? envWithPathRelativeTo(launchEnv, launchDirectory) : launchEnv,
                   process.platform
                 ),
                 signal,
@@ -265,7 +301,7 @@ export function createClaudeModelCatalogProbe(
                     settled.size > previous &&
                     listedModels(replies.get('orca-model-discovery')).length > 0
                   ) {
-                    const observation = readClaudeCatalogObservation(replies, env, account)
+                    const observation = readClaudeCatalogObservation(replies, launchEnv, account)
                     publish?.(observation, observation.accountKnown)
                   }
                 },
@@ -289,7 +325,7 @@ export function createClaudeModelCatalogProbe(
           }
           throw outcome
         }
-        return readClaudeCatalogObservation(readClaudeControlResponses(outcome), env, account)
+        return readClaudeCatalogObservation(readClaudeControlResponses(outcome), launchEnv, account)
       }
     }
   }

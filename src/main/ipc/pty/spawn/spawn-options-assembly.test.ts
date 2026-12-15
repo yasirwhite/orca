@@ -62,6 +62,17 @@ describe.skipIf(process.platform === 'win32')('root-host Claude spawn', () => {
 })
 
 describe('Windows missing Git Bash fallback during spawn preparation', () => {
+  it('refuses API-key launches for session-implied WSL before resolving credentials', async () => {
+    stubPlatform('win32')
+    await expect(
+      assemble({
+        codexRuntime: 'host',
+        expectedWslDistro: 'Ubuntu',
+        claudeAuth: { apiKeyAccount: true, configDir: 'private-profile', envPatch: {} } as never
+      })
+    ).rejects.toThrow(/unavailable in this terminal environment/)
+  })
+
   it('resolves git-bash to powershell.exe when unavailable and preserves git-bash when installed', async () => {
     const winEnv = { ProgramFiles: 'C:\\Program Files' }
     const missing = await gitBash.resolveEffectiveWindowsTerminalShellAsync('git-bash', {

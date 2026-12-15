@@ -266,7 +266,7 @@ export function ProviderPanel({
 
   const name = getProviderDisplayName(p.provider)
 
-  if (p.status === 'unavailable') {
+  if (p.status === 'unavailable' || p.usageMetadata?.apiKeyBilling) {
     return (
       <div className={`text-xs ${className ?? 'w-full'}`}>
         {embedded ? null : (
@@ -276,9 +276,11 @@ export function ProviderPanel({
           </div>
         )}
         <div className={mutedClass}>
-          {antigravityChatBillingSource(p.usageMetadata?.chatBilledMethod, t)?.detail ||
-            formatRateLimitUserFacingError(p.error, t) ||
-            t('auto.components.status.bar.tooltip.1292d4f2ee', 'Unavailable')}
+          {p.usageMetadata?.apiKeyBilling
+            ? getProviderUsageStatusLabel(p, t)
+            : antigravityChatBillingSource(p.usageMetadata?.chatBilledMethod, t)?.detail ||
+              formatRateLimitUserFacingError(p.error, t) ||
+              t('auto.components.status.bar.tooltip.1292d4f2ee', 'Unavailable')}
         </div>
       </div>
     )

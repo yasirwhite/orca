@@ -162,7 +162,14 @@ export abstract class RateLimitServiceResultPolicy extends RateLimitServiceFetch
         : provider === 'codex'
           ? this.codexFetchTarget
           : null
-    return Boolean(slot.usageMetadata?.apiKeyBilling) && target?.runtime !== 'wsl'
+    // Saved Claude keys are separate accounts; machine-wide spend cannot be attributed to one key.
+    const managedClaudeAccount =
+      provider === 'claude' && slot.usageMetadata?.attemptedAccount?.accountId != null
+    return (
+      Boolean(slot.usageMetadata?.apiKeyBilling) &&
+      target?.runtime !== 'wsl' &&
+      !managedClaudeAccount
+    )
   }
 
   private async refreshApiSpend(provider: ApiSpendProvider): Promise<void> {

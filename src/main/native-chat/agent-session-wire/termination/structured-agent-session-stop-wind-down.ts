@@ -35,22 +35,25 @@ export async function endStoppedStructuredAgentSession(
   >,
   windDown: StructuredAgentSessionStopWindDown,
   stopChild: () => Promise<void>,
-  onError: (error: unknown) => void
+  onError: (error: unknown) => void,
+  monitor: <T>(phase: string, work: () => Promise<T>) => Promise<T> = (_phase, work) => work()
 ): Promise<void> {
   let failedOn: JournalStopFailedOn | undefined
   try {
     if (windDown.waitsForProvider) {
-      await ctx.adapter
-        .awaitStoppedRequestEnd?.(ctx.sessionId, windDown.stoppedAt)
-        .catch((error: unknown) => {
-          if (windDown.outcome?.errors.length === 0) {
-            windDown.outcome.errors.push(error)
-          }
-          onError(error)
-        })
+      await monitor('provider-request-end', async () =>
+        ctx.adapter
+          .awaitStoppedRequestEnd?.(ctx.sessionId, windDown.stoppedAt)
+          ?.catch((error: unknown) => {
+            if (windDown.outcome?.errors.length === 0) {
+              windDown.outcome.errors.push(error)
+            }
+            onError(error)
+          })
+      )
     }
-    await stopChild()
-    await windDown.stopNoteWrite?.catch(onError)
+    await monitor('child-shutdown', stopChild)
+    await monitor('stop-note-write', async () => windDown.stopNoteWrite?.catch(onError))
   } catch (error) {
     onError(error)
     if (windDown.outcome?.errors.length === 0) {

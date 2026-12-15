@@ -1,3 +1,7 @@
+import { useState } from 'react'
+import { KeyRound } from 'lucide-react'
+import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
+import { ClaudeApiKeyDialog } from './ClaudeApiKeyDialog'
 import { translate } from '@/i18n/i18n'
 import type { Translate } from '@/i18n/use-translate'
 import { selectClaudeProviderAccount } from '@/runtime/provider-accounts/observations/runtime-provider-account-selection'
@@ -40,6 +44,7 @@ function ClaudeAccounts({
   t: Translate
   intlLocale?: string
 }) {
+  const [apiKeyDialog, setApiKeyDialog] = useState<{ accountId?: string } | null>(null)
   const name = 'Claude'
   const { query, match } = useAccountFilter(name)
   const summary = managedProviderSummary(model, 'claude', t)
@@ -106,6 +111,8 @@ function ClaudeAccounts({
     claudeAccounts.accounts.some(
       (account) => account.email.toLowerCase() === systemDefaultEmail.toLowerCase()
     )
+  const canManageApiKey = !isRemoteAccountScope && accountRuntime.runtime === 'host' && !isWebClientLocation()
+  const hasApiKey = claudeAccounts.accounts.some((account) => account.authMethod === 'api-key')
   const systemLabel = t('auto.components.settings.AccountsPane.f2a265f8c7', 'System default')
   const showSystem = match(systemLabel, systemDefaultEmail)
   return (
@@ -128,6 +135,18 @@ function ClaudeAccounts({
         </span>
       }
     >
+      {canManageApiKey && apiKeyDialog ? (
+        <ClaudeApiKeyDialog
+          replacing={apiKeyDialog.accountId !== undefined}
+          onClose={() => setApiKeyDialog(null)}
+          onSave={(apiKey) => runClaudeAccountAction('saving-api-key', () => window.api.claudeAccounts.addApiKey({ apiKey, accountId: apiKeyDialog.accountId }))}
+        />
+      ) : null}
+      {canManageApiKey && !hasApiKey ? (
+        <Button variant="outline" size="xs" disabled={claudeAction !== 'idle' || wslCapabilitiesLoading || accountRuntimeUnavailable} onClick={() => setApiKeyDialog({})}>
+          <KeyRound className="size-3" />{t('accounts.claude.apiKey.addButton', 'Add API key')}
+        </Button>
+      ) : null}
       <div
         data-settings-search-title={t(
           'auto.components.settings.AccountsPane.89b9a151c3',
@@ -166,7 +185,7 @@ function ClaudeAccounts({
                 </AccountCardPlaceholder>
               }
               renderAccount={(account, handle) =>
-                renderClaudeAccountRow(account, model, t, intlLocale, handle)
+                renderClaudeAccountRow(account, model, t, intlLocale, handle, canManageApiKey ? () => setApiKeyDialog({ accountId: account.id }) : undefined)
               }
             />
             {showSystem && (

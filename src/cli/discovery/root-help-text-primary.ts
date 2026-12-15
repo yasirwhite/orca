@@ -201,6 +201,7 @@ export const ROOT_HELP_TEXT_PRIMARY = [
   '  orchestration brief       Print the full dispatch brief for a Dispatch',
   '  orchestration worker-start Start a supervised worker locally or on a connected Orca server',
   '  orchestration worker-show Inspect one supervised worker',
+  '  orchestration worker-configure Change effort or speed for a Codex chat worker',
   '  orchestration worker-read Read bounded output from one supervised worker',
   '  orchestration worker-stop Fence one Dispatch; stop its supervised worker and its helpers',
   '  orchestration worker-abandon Fence an uncertain worker without claiming it stopped',

@@ -117,6 +117,7 @@ export async function spawnLocalPty(
       const pendingSpawn = spawn({
         shellPath: plan.shellPath,
         shellArgs: plan.shellArgs,
+        ...(args.directProcess ? { directProcess: true } : {}),
         cols: args.cols,
         rows: args.rows,
         cwd: plan.effectiveCwd,

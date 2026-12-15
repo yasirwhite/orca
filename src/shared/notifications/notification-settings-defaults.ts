@@ -11,6 +11,7 @@ export function getDefaultNotificationSettings(): NotificationSettings {
     customSoundPath: null,
     customSoundVolume: 100,
     mutedNotificationSourceIds: [],
+    mutedAgentSessionIds: [],
     notifyHiddenWorkspaces: false,
     dockUnreadBadge: false
   }

@@ -14,6 +14,55 @@ vi.mock('./usage-meter', () => ({
 }))
 afterEach(cleanup)
 
+it.each(['compact', 'verbose'] as const)('labels Claude API-key usage in %s mode', (mode) => {
+  const refreshProvider = vi.fn()
+  render(
+    <TooltipProvider>
+      <DropdownMenu open>
+        <DropdownMenuTrigger>Usage</DropdownMenuTrigger>
+        <DropdownMenuContent>
+          <UsageRosterPanel
+            providers={[
+              {
+                provider: 'claude',
+                status: 'unavailable',
+                session: null,
+                weekly: null,
+                error: 'No subscription plan — API key billing',
+                updatedAt: 1,
+                usageMetadata: { apiKeyBilling: true }
+              },
+              {
+                provider: 'codex',
+                status: 'unavailable',
+                session: null,
+                weekly: null,
+                error: null,
+                updatedAt: 1
+              }
+            ]}
+            display="used"
+            statusBarUsageMode={mode}
+            isRefreshing={false}
+            onRefresh={vi.fn()}
+            onRefreshProvider={refreshProvider}
+            onOpenProvider={vi.fn()}
+            onSignIn={vi.fn()}
+            canSignIn={() => true}
+            onManageAccounts={vi.fn()}
+            onUsageDetails={vi.fn()}
+          />
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </TooltipProvider>
+  )
+
+  expect(screen.getByText('API key')).toBeTruthy()
+  expect(screen.getAllByText('Usage unavailable')).toHaveLength(1)
+  expect(screen.queryByRole('menuitem', { name: 'Sign in' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Refresh Claude usage' })).toBeNull()
+})
+
 it('does not mount account drill-ins while the owner cannot provide account actions', () => {
   function Panel({ available }: { available: boolean }) {
     return (

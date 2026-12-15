@@ -77,7 +77,7 @@ function createRetryStartFixture() {
   }
 
   async function startFailedAttempt(
-    launch: { agent: string; model?: string; effort?: string },
+    launch: { agent: string; model?: string; effort?: string; serviceTier?: string },
     options: { releaseTerminal?: boolean } = {}
   ): Promise<{ taskId: string; dispatchId: string; terminalHandle: string }> {
     const task = db.createTask({ spec: 'retry launch defaults task', runId: activeRunId })
@@ -154,11 +154,16 @@ describe('worker-start --retry-of launch preference rehydration', () => {
     vi.restoreAllMocks()
   })
 
-  it('rehydrates agent, model, and effort when omitted on --retry-of', async () => {
+  it('rehydrates Codex launch preferences when omitted on --retry-of', async () => {
     const { db, runtime, callStart, startFailedAttempt, releaseWorker } = createRetryStartFixture()
     activeDb = db
-    const launch = { agent: 'codex', model: 'gpt-5.2-codex', effort: 'high' }
-    const first = await startFailedAttempt(launch)
+    const expected = {
+      agent: 'codex',
+      model: 'gpt-5.2-codex',
+      effort: 'high',
+      serviceTier: 'priority'
+    }
+    const first = await startFailedAttempt({ ...expected })
 
     const runtimeProof = { source: 'admitted', model: 'fallback', effort: 'medium' }
     updateWorkerObservation(db, first.dispatchId, (json) =>
@@ -173,8 +178,8 @@ describe('worker-start --retry-of launch preference rehydration', () => {
     expect(retried).toMatchObject({
       state: 'ready',
       launch: {
-        requested: launch,
-        effective: launch
+        requested: expected,
+        effective: expected
       }
     })
     expect(vi.mocked(runtime.sendTerminalAgentPrompt).mock.lastCall?.[1]).toContain(
@@ -182,7 +187,7 @@ describe('worker-start --retry-of launch preference rehydration', () => {
     )
     expect(vi.mocked(runtime.createTerminal).mock.calls[1]?.[1]).toMatchObject({
       startupAgent: 'codex',
-      launchPreferences: { model: 'gpt-5.2-codex', effort: 'high' }
+      launchPreferences: { model: 'gpt-5.2-codex', effort: 'high', serviceTier: 'priority' }
     })
     if (!isStartReceipt(retried)) {
       throw new Error('expected retry receipt')
@@ -193,7 +198,7 @@ describe('worker-start --retry-of launch preference rehydration', () => {
     expect(persisted).toMatchObject({
       agent: 'codex',
       launch: {
-        requested: { agent: 'codex', model: 'gpt-5.2-codex', effort: 'high' }
+        requested: expected
       }
     })
 
@@ -216,8 +221,8 @@ describe('worker-start --retry-of launch preference rehydration', () => {
     expect(sameAgentExplicit).toMatchObject({
       state: 'ready',
       launch: {
-        requested: { agent: 'codex', model: 'gpt-5.2-codex', effort: 'high' },
-        effective: { agent: 'codex', model: 'gpt-5.2-codex', effort: 'high' }
+        requested: expected,
+        effective: expected
       }
     })
   })

@@ -27,6 +27,37 @@ import {
   type JournalSqlWriteRequest
 } from './journal-sql-write-request'
 import { assertJournalWritable } from './writing/journal-write-guards'
+import { parentPort } from 'node:worker_threads'
+
+/** Only structural kinds are recorded; message data and SQL values never enter telemetry. */
+function reportSlowWriterCommand(
+  request: JournalSqlWriteRequest,
+  index: number,
+  startedAt: number
+): void {
+  const duration = performance.now() - startedAt
+  if (duration < 1_000) {
+    return
+  }
+  try {
+    const command = request.command
+    const operation = command.type === 'write' ? command.command.operation : undefined
+    parentPort?.postMessage({
+      type: 'writer-diagnostic',
+      category: 'command',
+      commandType: command.type,
+      operation: operation?.kind ?? (command.type === 'maintenance' ? command.operation.kind : 'effects'),
+      stepKinds:
+        operation?.kind === 'steps'
+          ? [...new Set(operation.steps.map((step) => step.kind))].join(',')
+          : '',
+      batchIndex: index,
+      durationMs: Math.round(duration)
+    })
+  } catch {
+    // Diagnostics must never alter transaction outcomes.
+  }
+}
 
 export type TimedJournalSqlResponse =
   | JournalSqlCommitResponse
@@ -108,6 +139,15 @@ export async function runJournalSqlWorkerWrites(
 ): Promise<JournalSqlWorkerWriteResult> {
   let { fault } = options
   const readOnlyEffects = list.every(journalSqlLeavesForksAlone)
+  const indices = new Map(list.map((request, index) => [request, index]))
+  const apply = async (request: JournalSqlWriteRequest) => {
+    const startedAt = performance.now()
+    try {
+      return await applyJournalSqlWriteRequest(context, request)
+    } finally {
+      reportSlowWriterCommand(request, indices.get(request) ?? -1, startedAt)
+    }
+  }
   try {
     if (fault) {
       throw fault
@@ -117,11 +157,10 @@ export async function runJournalSqlWorkerWrites(
     if (readOnlyEffects) {
       const responses: JournalSqlCommitResponse[] = []
       for (const request of list) {
-        responses.push(await applyJournalSqlWriteRequest(context, request))
+        responses.push(await apply(request))
       }
       return { responses, rolledBack: false, fault }
     }
-    const apply = (request: JournalSqlWriteRequest) => applyJournalSqlWriteRequest(context, request)
     const database = context.database
     const result = await writer.run(
       list,

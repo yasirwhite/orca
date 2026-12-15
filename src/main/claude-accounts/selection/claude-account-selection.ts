@@ -9,15 +9,14 @@ import {
   withManagedAccountDisplayName
 } from '../../../shared/agent-accounts/managed-account-display-names'
 import type { RateLimitService } from '../../rate-limits/service/rate-limit-service'
+import { hasClaudeApiKey } from '../runtime-auth/claude-api-key'
 import { claudeStateFile, readClaudeFolderLogin } from '../sign-in/claude-account-folder'
 import { invalidateClaudeLoginRenewalChecks } from '../runtime-auth/claude-login-renewal-due'
 import { savedWslClaudeAccountHome } from '../profiles/wsl/claude-profile-wsl-paths'
 import type { ClaudeRuntimeAuthService } from '../runtime-auth-service'
 import {
   getClaudeSelectionTargetForAccount,
-  getClaudeWslSelectionKey,
   getSelectedClaudeAccountIdForTarget,
-  normalizeClaudeAccountSelectionTarget,
   normalizeClaudeRuntimeSelection,
   pruneInvalidClaudeRuntimeSelection,
   removeClaudeAccountIdFromSelection,
@@ -25,9 +24,8 @@ import {
   type ClaudeAccountSelectionTarget
 } from './runtime-selection'
 import { hostSystemDefaultUsageId } from '../../../shared/agent-accounts/host-system-default-usage'
-import { CLAUDE_ACCOUNT_NEEDS_SIGN_IN_MESSAGE } from '../../../shared/agent-accounts/claude/claude-sign-in-link'
 import {
-  accountHoldsNoLogin,
+  assertClaudeSelectable,
   claudeSelectionApplier,
   type ClaudeSelectionOutcome
 } from './claude-account-selection-sync'
@@ -132,6 +130,9 @@ export class ClaudeAccountSelection {
       return savedWslClaudeAccountHome(account) ? summary : { ...summary, needsSignIn: true }
     }
     const home = this.runtimeAuth.router.accountHome(account.id)
+    if (account.authMethod === 'api-key') {
+      return hasClaudeApiKey(home) ? { ...summary, home } : { ...summary, home, needsSignIn: true }
+    }
     const login = readClaudeFolderLogin(claudeStateFile(home))
     if (login) {
       const settings = this.store.getSettings()
@@ -177,7 +178,9 @@ export class ClaudeAccountSelection {
         settings.activeClaudeManagedAccountId === accountId ? null : nextSelection.host,
       activeClaudeManagedAccountIdsByRuntime: nextSelection
     })
-    this.selectionApplied(wasSelected ? 'moved' : 'unchanged')
+    this.selectionApplied(
+      wasSelected ? (account.authMethod === 'api-key' ? 'billing-changed' : 'moved') : 'unchanged'
+    )
     try {
       await this.runtimeAuth.removeAccountFolder(accountId, target)
     } catch (error) {
@@ -229,20 +232,12 @@ export class ClaudeAccountSelection {
     if (accountId !== null) {
       const account = this.requireAccount(accountId)
       const accountTarget = getClaudeSelectionTargetForAccount(account)
-      const requested = normalizeClaudeAccountSelectionTarget(target ?? accountTarget)
-      const owned = normalizeClaudeAccountSelectionTarget(accountTarget)
-      if (
-        requested.runtime !== owned.runtime ||
-        (requested.wslDistro !== null &&
-          getClaudeWslSelectionKey(requested.wslDistro) !==
-            getClaudeWslSelectionKey(owned.wslDistro))
-      ) {
-        throw new Error('That Claude account belongs to a different runtime.')
-      }
-      const { needsSignIn, home, runsOnSystemDefault } = this.summarize(account)
-      if (needsSignIn || (home && !runsOnSystemDefault && (await accountHoldsNoLogin(home)))) {
-        throw new Error(CLAUDE_ACCOUNT_NEEDS_SIGN_IN_MESSAGE)
-      }
+      await assertClaudeSelectable(
+        this.summarize(account),
+        target ?? accountTarget,
+        accountTarget,
+        Boolean(beforeCommit)
+      )
       effectiveTarget = accountTarget
     }
     beforeCommit?.()
@@ -258,7 +253,10 @@ export class ClaudeAccountSelection {
         effectiveTarget?.runtime === 'wsl' ? nextSelection.host : accountId,
       activeClaudeManagedAccountIdsByRuntime: nextSelection
     })
-    this.selectionApplied('moved')
+    const apiBillingChanged = [outgoingAccountId, accountId].some(
+      (id) => id && this.findAccount(id)?.authMethod === 'api-key'
+    )
+    this.selectionApplied(apiBillingChanged ? 'billing-changed' : 'moved')
     this.refreshUsage(
       outgoingAccountId ?? hostSystemDefaultUsageId('claude', effectiveTarget),
       effectiveTarget,

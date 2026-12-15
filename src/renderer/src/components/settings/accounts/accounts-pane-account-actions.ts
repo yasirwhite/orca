@@ -138,6 +138,9 @@ export function createCodexAccountActionRunner(
     try {
       await applyCodexResult(action, await operation(), toRuntimeList(actionRuntime))
     } catch (failure) {
+      if (action === 'saving-api-key') {
+        throw failure
+      }
       // Lanes that applied before a later one failed still need their roster and restart prompts.
       if (failure instanceof PartialAccountUpdateError) {
         // The original failure still gets its toast if applying the partial result fails too.
@@ -252,6 +255,9 @@ export function createClaudeAccountActionRunner(
         showUpdatedToast()
       }
     } catch (error) {
+      if (action === 'saving-api-key') {
+        throw error
+      }
       if (isClaudeAccountCancellation(error)) {
         return
       }

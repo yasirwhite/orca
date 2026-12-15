@@ -234,7 +234,11 @@ export class CodexAccountSelection {
     let changed = false
     const accounts = settings.codexManagedAccounts.map((account) => {
       // WSL homes are read over UNC, which can block when the distro is stopped.
-      if (account.managedHomeRuntime === 'wsl' || parseWslUncPath(account.managedHomePath)) {
+      if (
+        account.authMethod === 'api-key' ||
+        account.managedHomeRuntime === 'wsl' ||
+        parseWslUncPath(account.managedHomePath)
+      ) {
         return account
       }
       let identity: ResolvedCodexIdentity

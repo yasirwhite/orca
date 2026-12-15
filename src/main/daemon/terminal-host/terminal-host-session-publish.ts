@@ -70,6 +70,7 @@ export async function spawnAndPublishSession(
       env: opts.env,
       envToDelete: opts.envToDelete,
       command: opts.command,
+      directProcess: opts.directProcess,
       startupCommandDelivery: opts.startupCommandDelivery,
       ...(opts.launchAgent ? { launchAgent: opts.launchAgent } : {}),
       shellOverride: opts.shellOverride,

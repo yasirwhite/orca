@@ -327,23 +327,51 @@ function SignInFlow({
       onClose={onClose}
       onOpenAgain={waiting ? () => openPage(waiting.authorizationUrl) : undefined}
       footer={
-        showPaste && waiting ? (
-          <SignInAddressPaste
-            hint={t(
-              'components.bots.toolSignIn.pasteLanded',
-              'After you sign in, paste the address you landed on.'
-            )}
-            onFinish={async (address) => {
-              const query = botToolSignInPastedQuery(address, waiting)
-              if (!query) {
-                throw new BotToolPasteRefused(
-                  t('settings.mcpServers.pasteRefused', 'That address isn’t from this sign-in.')
+        waiting ? (
+          <div className="space-y-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                void window.api.ui.writeClipboardText(waiting.authorizationUrl).then(
+                  () =>
+                    toast.success(
+                      t(
+                        'settings.mcpServers.signInLinkCopied',
+                        'Link copied. Paste it into your browser.'
+                      )
+                    ),
+                  () =>
+                    toast.error(
+                      t(
+                        'settings.mcpServers.signInLinkCopyFailed',
+                        'Could not copy the sign-in link.'
+                      )
+                    )
                 )
-              }
-              await finishMcpServerSignIn(target, waiting.flowId, query)
-            }}
-            describeError={botToolErrorMessage}
-          />
+              }}
+            >
+              {t('settings.mcpServers.copySignInLink', 'Copy sign-in link')}
+            </Button>
+            {showPaste ? (
+              <SignInAddressPaste
+                hint={t(
+                  'components.bots.toolSignIn.pasteLanded',
+                  'After you sign in, paste the address you landed on.'
+                )}
+                onFinish={async (address) => {
+                  const query = botToolSignInPastedQuery(address, waiting)
+                  if (!query) {
+                    throw new BotToolPasteRefused(
+                      t('settings.mcpServers.pasteRefused', 'That address isn’t from this sign-in.')
+                    )
+                  }
+                  await finishMcpServerSignIn(target, waiting.flowId, query)
+                }}
+                describeError={botToolErrorMessage}
+              />
+            ) : null}
+          </div>
         ) : null
       }
     />

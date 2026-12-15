@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { copyFileSync, mkdirSync, rmSync } from 'node:fs'
+import { copyFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isDefinitiveAbsence } from '../../../shared/errors/definitive-filesystem-absence'
 import {
@@ -31,6 +31,8 @@ import {
 } from './runtime-selection'
 import type { CodexAccountSelectionTarget } from '../../../shared/agent-accounts/codex/codex-selection-lane'
 import { hostSystemDefaultUsageId } from '../../../shared/agent-accounts/host-system-default-usage'
+import { CODEX_API_KEY_HOME_MARKER } from '../../codex/configuration/homes/codex-api-key-home'
+import { runCodexApiKeyLogin } from '../login/codex-api-key-login'
 
 type CodexAccountRegistrationDependencies = {
   store: Store
@@ -60,6 +62,60 @@ function removeStagingHome(stagingHomePath: string): void {
 
 export class CodexAccountRegistration {
   constructor(private readonly dependencies: CodexAccountRegistrationDependencies) {}
+
+  async saveApiKey(apiKey: string, accountId?: string): Promise<CodexRateLimitAccountsState> {
+    if (accountId !== undefined) {
+      const account = this.dependencies.selection.requireAccount(accountId)
+      if (account.authMethod !== 'api-key') {
+        throw new Error('That Codex account uses a subscription sign-in.')
+      }
+      const home = this.dependencies.managedHomePaths.assertHostOwnership(
+        account.managedHomePath,
+        account.id
+      )
+      await this.dependencies.configMirror.safeSyncIntoManagedHome(home, undefined, account.id)
+      await runCodexApiKeyLogin(home, apiKey)
+      const now = Date.now()
+      this.dependencies.selection.saveSettings({
+        codexManagedAccounts: this.dependencies.store
+          .getSettings()
+          .codexManagedAccounts.map((entry) =>
+            entry.id === accountId ? { ...entry, updatedAt: now, lastAuthenticatedAt: now } : entry
+          )
+      })
+      return this.dependencies.selection.snapshot()
+    }
+
+    const id = randomUUID()
+    const { managedHomePath } = await this.dependencies.managedHomes.create(id, { runtime: 'host' })
+    const now = Date.now()
+    let loggedIn = false
+    try {
+      writeFileSync(join(managedHomePath, CODEX_API_KEY_HOME_MARKER), '', {
+        flag: 'wx',
+        mode: 0o600
+      })
+      await this.dependencies.configMirror.safeSyncIntoManagedHome(managedHomePath, undefined, id)
+      await runCodexApiKeyLogin(managedHomePath, apiKey)
+      loggedIn = true
+      return await this.persistAccount({
+        id,
+        email: 'OpenAI API key',
+        authMethod: 'api-key',
+        managedHomePath,
+        managedHomeRuntime: 'host',
+        createdAt: now,
+        updatedAt: now,
+        lastAuthenticatedAt: now
+      })
+    } catch (error) {
+      if (loggedIn) {
+        await runCodexApiKeyLogin(managedHomePath)
+      }
+      await this.dependencies.managedHomes.removeUnlessUnproven(error, managedHomePath, id)
+      throw error
+    }
+  }
 
   async add(
     target?: CodexAccountAddTarget,
@@ -105,6 +161,9 @@ export class CodexAccountRegistration {
     login: (managedHomePath: string) => Promise<void> = this.dependencies.login
   ): Promise<CodexRateLimitAccountsState> {
     const account = this.dependencies.selection.requireAccount(accountId)
+    if (account.authMethod === 'api-key') {
+      throw new Error('Replace the OpenAI API key in Usage & Accounts.')
+    }
     const managedHomePath =
       await this.dependencies.managedHomePaths.ensureForReauthentication(account)
     const accountTarget = getCodexSelectionTargetForAccount(account)
@@ -223,7 +282,7 @@ export class CodexAccountRegistration {
       throw new Error('Codex login completed, but Orca could not resolve the account email.')
     }
     const now = Date.now()
-    const account: CodexManagedAccount = {
+    return this.persistAccount({
       id: accountId,
       email: identity.email,
       managedHomePath: managedHome.managedHomePath,
@@ -236,9 +295,18 @@ export class CodexAccountRegistration {
       createdAt: now,
       updatedAt: now,
       lastAuthenticatedAt: now
-    }
+    })
+  }
 
+  private async persistAccount(account: CodexManagedAccount): Promise<CodexRateLimitAccountsState> {
     const settings = this.dependencies.store.getSettings()
+    if (account.authMethod === 'api-key') {
+      // Adding a metered account must not change how an existing selection is billed.
+      this.dependencies.selection.saveSettings({
+        codexManagedAccounts: [...settings.codexManagedAccounts, account]
+      })
+      return this.dependencies.selection.snapshot()
+    }
     const selection = normalizeCodexRuntimeSelection(settings)
     const targetSelection = getCodexSelectionTargetForAccount(account)
     this.dependencies.selection.saveSettings({

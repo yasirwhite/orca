@@ -46,7 +46,8 @@ export async function runClaudePastedCodeLogin(
   folder: ClaudeCommandConfig,
   runCommand: RunCommand,
   channel: HostAccountSignInChannel,
-  setCancel: (cancel: (() => boolean) | null) => void
+  setCancel: (cancel: (() => boolean) | null) => void,
+  useLocalBrowser = false
 ): Promise<void> {
   // Cancellation while queued must prevent spawning the login.
   if (channel.signal.aborted) {
@@ -68,9 +69,11 @@ export async function runClaudePastedCodeLogin(
   let codeSent = false
   let browser: Awaited<ReturnType<typeof prepareClaudeSignInBrowser>> | null = null
   try {
-    // Suppress browser opening on the unattended execution host.
-    browser = await prepareClaudeSignInBrowser(folder)
-    const browserPath = browser.path
+    // The local desktop can use Claude's own browser. A remote host must never open one itself.
+    if (!useLocalBrowser) {
+      browser = await prepareClaudeSignInBrowser(folder)
+    }
+    const browserPath = browser?.path
     // Sign-in is a user act: its wsl.exe starts the distro, which background holds must hear.
     await runAsWslUserAct(folder.wslDistro, () =>
       runCommand(['auth', 'login', '--claudeai'], folder, LOGIN_TIMEOUT_MS, {
@@ -102,7 +105,7 @@ export async function runClaudePastedCodeLogin(
       })
     )
   } catch (error) {
-    if (!prompted) {
+    if (!prompted && !useLocalBrowser) {
       // What Claude printed shows why no link matched; queries carry the PKCE state, so drop them.
       const printed = stripAnsiEscapeSequences(scanned).replace(/(https:\/\/[^\s?]+)\?\S*/g, '$1?…')
       console.warn(

@@ -1,6 +1,9 @@
 import { defineStreamingMethod } from '../../core'
 import type { AccountsSnapshot } from '../../../agent-session/environment/runtime-account-services'
-import type { RuntimeAccountsStreamSnapshot } from '../../../agent-session/environment/runtime-account-snapshot'
+import {
+  accountsSnapshotForMobile,
+  type RuntimeAccountsStreamSnapshot
+} from '../../../agent-session/environment/runtime-account-snapshot'
 import {
   ACCOUNT_USAGE_UPDATES_CLIENT_CAPABILITY,
   applyAccountUsageUpdates,
@@ -17,7 +20,13 @@ export const ACCOUNT_SUBSCRIPTION_METHOD = defineStreamingMethod({
   permission: 'workspace',
   share: 'not-shared',
   params: null,
-  handler: async (_params, { runtime, connectionId, signal, caller, clientCapabilities }, emit) => {
+  handler: async (
+    _params,
+    { runtime, connectionId, signal, caller, clientCapabilities, clientKind },
+    emit
+  ) => {
+    const projectSnapshot = (snapshot: AccountsSnapshot): AccountsSnapshot =>
+      clientKind === 'mobile' ? accountsSnapshotForMobile(snapshot) : snapshot
     if (signal?.aborted) {
       return
     }
@@ -49,8 +58,8 @@ export const ACCOUNT_SUBSCRIPTION_METHOD = defineStreamingMethod({
         }
         latestGeneration = base.generations.join(':')
         latestUsageRevision = base.usageRevision
-        latest = snapshot
-        emit({ type: 'snapshot', snapshot, ...rosterVersion() })
+        latest = projectSnapshot(snapshot)
+        emit({ type: 'snapshot', snapshot: latest, ...rosterVersion() })
       },
       (updates, legacy, usageRevision) => {
         if (!deltaEnabled()) {
@@ -118,7 +127,7 @@ export const ACCOUNT_SUBSCRIPTION_METHOD = defineStreamingMethod({
               : initial
           latestGeneration = base.generations.join(':')
           latestUsageRevision = base.usageRevision
-          latest = base.snapshot
+          latest = projectSnapshot(base.snapshot)
           if (deltaEnabled() && startupGeneration === latestGeneration) {
             const laterUsage = [...startupUpdates.values()].filter(
               (update) => update.revision > base.usageRevision

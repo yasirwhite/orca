@@ -25,6 +25,11 @@ export function formatUsageChipTitle(
   t: Translate
 ): string {
   const providerName = getProviderDisplayName(p.provider)
+  if (p.usageMetadata?.apiKeyBilling) {
+    return t('auto.components.status.bar.usageChipTitle.apiKey', '{{provider}} · API key', {
+      provider: providerName
+    })
+  }
   if (!headline) {
     const balance = formatBalanceOnlyLabel(p, t)
     return balance ? `${providerName} ${balance}` : providerName

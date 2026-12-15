@@ -37,6 +37,8 @@ export type NotificationSettings = {
   customSoundVolume: number
   /** Desktop opt-outs stored only on this client, per configured source and work reached through it; new sources notify. */
   mutedNotificationSourceIds: NotificationSourceId[]
+  /** Native chat session ids whose notifications are muted. */
+  mutedAgentSessionIds?: string[]
   /** Off silences every notification from a workspace the sidebar's Filters switches hide. Local only. */
   notifyHiddenWorkspaces: boolean
   /** macOS Dock unread-workspace count. Local only. */

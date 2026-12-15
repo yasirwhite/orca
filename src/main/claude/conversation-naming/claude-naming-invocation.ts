@@ -44,7 +44,8 @@ export function claudeNamingInvocation(
       ? Promise.resolve(pinned)
       : sources.resolveWorkspacePath(record.location.workspaceId)
     const router = getClaudeProfileRouter()
-    const policy = router?.preparation()
+    const preparation = router?.preparation()
+    const policy = preparation?.apiKeyAccount ? undefined : preparation
     const systemHome = router?.systemDefaultHome()
     const savedHome = requireLegacyAgentSessionAccountHome(record.accountHome).path
     return (async () => {
@@ -67,7 +68,9 @@ export function claudeNamingInvocation(
         ? policy.provenance === 'system'
           ? env.CLAUDE_CONFIG_DIR?.trim() || systemHome || policy.configDir
           : policy.configDir
-        : savedHome
+        : preparation?.apiKeyAccount
+          ? (systemHome ?? savedHome)
+          : savedHome
       if (policy) {
         applyClaudeEnvPatch(env, policy.envPatch)
       }

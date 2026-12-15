@@ -100,7 +100,7 @@ export abstract class CodexRuntimeHomeLaunch extends CodexRuntimeHomeRouting {
       if (resolved.kind === 'owned') {
         return resolved.homePath
       }
-      if (resolved.kind === 'indeterminate') {
+      if (resolved.kind === 'indeterminate' || selfContainedAccount.authMethod === 'api-key') {
         // Keep reads under the selected account; an unreadable home cannot imply system default.
         throw new ManagedCodexHomeTemporarilyUnavailableError()
       }

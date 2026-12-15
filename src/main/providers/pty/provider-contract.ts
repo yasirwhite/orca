@@ -1,3 +1,4 @@
+import type { DirectClaudeProcess } from './direct-claude-process'
 import type { DaemonLaunchNoteChange } from '../../daemon/protocol/daemon-launch-note-protocol'
 import type {
   PtyFencedTerminationRequest,
@@ -62,6 +63,8 @@ export type PtyHistorySeed = {
 export type PtySpawnOptions = {
   cols: number
   rows: number
+  /** Trusted main-process direct executable launch. Must never fall back to a shell. */
+  directProcess?: DirectClaudeProcess
   cwd?: string
   /** Exact per-spawn cwd already proven by main; providers validate any other resolved path. */
   prevalidatedCwd?: string

@@ -40,6 +40,9 @@ export function renderAccountsRemovalDialogs(
     claudeAccounts,
     codexAccounts
   } = model
+  const removesApiKey = claudeAccounts.accounts.some(
+    (account) => account.id === removeClaudeTarget?.id && account.authMethod === 'api-key'
+  )
   return (
     <>
       <Dialog
@@ -93,17 +96,25 @@ export function renderAccountsRemovalDialogs(
         <DialogContent showCloseButton={false}>
           <DialogHeader>
             <DialogTitle>
-              {t('auto.components.settings.AccountsPane.63843e37e2', 'Remove Claude Account?')}
+              {removesApiKey
+                ? t('accounts.claude.apiKey.removeTitle', 'Remove Anthropic API key?')
+                : t('auto.components.settings.AccountsPane.63843e37e2', 'Remove Claude Account?')}
             </DialogTitle>
             <DialogDescription>
               <span className="block font-medium text-foreground">
                 {removalAccountLabel(claudeAccounts.accounts, removeClaudeTarget)}
               </span>
-              {t(
-                'settings.accounts.claudeRemoveProfile',
-                "Orca deletes this account's own Claude folder and the sign-in saved in it on {{host}}. Your System default login and chat history shared with it stay. If it is selected, the next Claude you start uses System default.",
-                { host: accountRuntimeSentenceLabel }
-              )}
+              {removesApiKey
+                ? t(
+                    'accounts.claude.apiKey.removeDescription',
+                    'Orca removes the saved key from {{host}}. If this account is selected, new Claude sessions use System default.',
+                    { host: accountRuntimeSentenceLabel }
+                  )
+                : t(
+                    'settings.accounts.claudeRemoveProfile',
+                    "Orca deletes this account's own Claude folder and the sign-in saved in it on {{host}}. Your System default login and chat history shared with it stay. If it is selected, the next Claude you start uses System default.",
+                    { host: accountRuntimeSentenceLabel }
+                  )}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

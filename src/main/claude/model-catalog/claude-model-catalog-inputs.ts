@@ -1,5 +1,6 @@
 import { join } from 'node:path'
 import { agentModelCatalogInputStamp } from '../../native-chat/agent-model-catalog/agent-model-catalog-input-stamp'
+import { claudeApiKeyFile } from '../../claude-accounts/runtime-auth/claude-api-key'
 
 export async function claudeModelCatalogInputStamp(
   input: Pick<
@@ -8,6 +9,7 @@ export async function claudeModelCatalogInputStamp(
   > & {
     configDir: string
     settings: string | null | undefined
+    apiKeyAccount: boolean
   }
 ): Promise<string | undefined> {
   const settings = input.settings === undefined ? [] : [input.settings]
@@ -35,6 +37,10 @@ export async function claudeModelCatalogInputStamp(
       // Gateway model discovery lists from this cache, which Claude Code rewrites on its own.
       join(input.configDir, 'cache', 'gateway-models.json')
     ],
-    credentialFiles: [join(input.configDir, '.credentials.json')]
+    credentialFiles: [
+      join(input.configDir, '.credentials.json'),
+      // Only stat the sealed credential, so replacing a key retires cached sign-in status.
+      ...(input.apiKeyAccount ? [claudeApiKeyFile(input.configDir)] : [])
+    ]
   })
 }

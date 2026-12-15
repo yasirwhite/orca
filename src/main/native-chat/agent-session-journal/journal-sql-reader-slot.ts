@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- Reader lifecycle and its diagnostic cleanup must stay together. */
 import type { JournalForkPreparationInput } from './journal-fork-preparation'
 import { JournalSqlConversionReader, JournalSqlForkReader } from './journal-sql-reader-reservations'
 import { JournalReaderRunningRecord } from './journal-sql-reader-running'
@@ -33,7 +34,7 @@ import type {
   JournalReaderReplyCredit,
   JournalReaderReplyCreditClaim
 } from './journal-sql-reader-reply-credit'
-import { reportSlowReaderReply } from './journal-read-snapshot-span'
+import { reportReaderReply, watchSlowPoint } from './journal-slow-point-observation'
 import type { ReaderSlotRequestOptions } from './journal-sql-reader-coalescing'
 
 export class ReaderSlot {
@@ -106,7 +107,7 @@ export class ReaderSlot {
         this.admission.creditWaitExpired()
       }
       const pending = reply.id === undefined ? undefined : this.pending.get(reply.id)
-      reportSlowReaderReply(reply, pending?.operation.kind)
+      reportReaderReply(reply, pending?.operation)
       if (reply.id !== undefined) {
         this.deletePending(reply.id)
       }
@@ -206,6 +207,7 @@ export class ReaderSlot {
       let ticket: JournalReaderTicket | undefined
       let posted = false
       let abandoned = false
+      const stopSlowPointWatch = watchSlowPoint(operation, () => posted)
       const onAbort = () => {
         const entry = this.pending.get(id)
         if (!entry) {
@@ -230,6 +232,7 @@ export class ReaderSlot {
         operation,
         chat,
         resolve: (reply, release) => {
+          stopSlowPointWatch()
           signal?.removeEventListener('abort', onAbort)
           ticket?.received(reply.bytes ?? 0)
           if (abandoned) {
@@ -241,6 +244,7 @@ export class ReaderSlot {
           }
         },
         reject: (error) => {
+          stopSlowPointWatch()
           signal?.removeEventListener('abort', onAbort)
           ticket?.consumed()
           settled.abort(error)
@@ -271,6 +275,7 @@ export class ReaderSlot {
           }
         })
         .catch((error: unknown) => {
+          stopSlowPointWatch()
           ticket?.consumed()
           this.deletePending(id)
           reject(error)

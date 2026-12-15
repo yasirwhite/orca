@@ -18,9 +18,11 @@ import type { ClaudeRuntimeAuthPreparation } from '../../claude-accounts/runtime
 import type { NormalizedClaudeAccountSelectionTarget } from '../../claude-accounts/selection/runtime-selection'
 import type { ProviderRateLimits } from '../../../shared/agent-usage/rate-limits/rate-limit-types'
 import {
+  claudeApiKeyUsageResult,
   claudeOAuthUsageDisabledResult,
   isClaudeNonSubscriptionUsage
 } from '../providers/claude/claude-usage-result'
+import { withUsageReadingAccount } from '../providers/usage-reading-account'
 import { readUserClaudeConfigDir } from '../../claude-accounts/profiles/claude-profile-paths'
 import { getClaudeProfileRouter } from '../../claude-accounts/profiles/routing/claude-profile-installed-router'
 
@@ -129,6 +131,10 @@ export abstract class RateLimitServiceFetchPolicy extends RateLimitServiceLiveUs
   }
 
   protected claudeUsageWithoutOAuth(): ProviderRateLimits {
+    const account = this.lastClaudeAuthSnapshot
+    if (account?.apiKeyAccount) {
+      return withUsageReadingAccount(claudeApiKeyUsageResult(), account.readingAccount)
+    }
     const live = this.liveClaudeUsage ? withoutResetWindows(this.liveClaudeUsage, Date.now()) : null
     return live?.session || live?.weekly ? live : claudeOAuthUsageDisabledResult()
   }
@@ -287,7 +293,8 @@ export abstract class RateLimitServiceFetchPolicy extends RateLimitServiceLiveUs
       ),
       home: authPreparation?.configDir,
       provenance: authPreparation?.provenance ?? 'system',
-      readingAccount: authPreparation?.readingAccount
+      readingAccount: authPreparation?.readingAccount,
+      apiKeyAccount: authPreparation?.apiKeyAccount
     }
     if (
       this.liveClaudeUsage?.usageMetadata?.authProvenance !== snapshot.provenance ||

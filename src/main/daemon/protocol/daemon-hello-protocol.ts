@@ -37,6 +37,8 @@ export type DaemonEndpointIdentity = {
   providerRelayUnendableCap?: true
   /** Honors `shellStartupArgs` and interactive startup-command readiness barrier on `createOrAttach`. */
   shellStartupPlan?: true
+  /** Honors direct Claude executable launches without falling back to a shell. */
+  directClaudePty?: true
   /** Windows: daemon owns its kill-on-close host job through a releasable handle for live handover. */
   windowsReleasableHostJob?: true
   /** Original launch socket/token paths when the daemon rebound from a staged endpoint. */

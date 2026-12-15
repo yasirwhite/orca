@@ -5,6 +5,7 @@ import { openAccountSignInLink } from './account-sign-in-link-opener'
 import type { ClaudeHostRunningSessionsMove } from '../../../shared/agent-accounts/managed-account-types'
 import type { ClaudeHostSelectionChange } from '../../../shared/agent-accounts/claude/claude-pane-account-folder'
 import type { IpcHandleRegistrar } from '../lazy-ipc-handle-group'
+import { registerClaudeLocalSignInIpc } from './claude-local-sign-in-ipc'
 
 /** The host's mover for the running Claude terminals the window doesn't hold. */
 export type MoveUnheldClaudeSessions = (
@@ -17,6 +18,7 @@ export function registerClaudeAccountIpcHandlers(
   moveUnheldSessions: MoveUnheldClaudeSessions,
   ipc: IpcHandleRegistrar = ipcMain
 ): void {
+  registerClaudeLocalSignInIpc((...args) => claudeAccounts.signInWithPastedCode(...args), ipc)
   ipc.handle('claudeAccounts:list', () => claudeAccounts.listAccountsAsync())
   ipc.handle(
     'claudeAccounts:add',
@@ -24,6 +26,17 @@ export function registerClaudeAccountIpcHandlers(
       claudeAccounts.addAccount(args, args?.copyLink)
   )
   ipc.handle('claudeAccounts:cancelPendingLogin', () => claudeAccounts.cancelPendingLogin())
+  ipc.handle(
+    'claudeAccounts:addApiKey',
+    async (_event, args: { apiKey: string; accountId?: string }) => {
+      try {
+        return await claudeAccounts.addApiKeyAccount(args.apiKey, args.accountId)
+      } catch {
+        // Electron reports IPC handler errors. Keep credential-path errors opaque here.
+        throw new Error('Could not save the Anthropic API key.')
+      }
+    }
+  )
   ipc.handle(
     'claudeAccounts:reauthenticate',
     (_event, args: { accountId: string; copyLink?: boolean }) =>

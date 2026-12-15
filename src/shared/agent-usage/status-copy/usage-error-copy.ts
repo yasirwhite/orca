@@ -20,7 +20,10 @@ import {
 export type UsageStatusCopySource = {
   provider: string
   error: string | null
-  usageMetadata?: Pick<UsageRateLimitMetadata, 'ownerNotSetUp' | 'unverifiableOwner'> & {
+  usageMetadata?: Pick<
+    UsageRateLimitMetadata,
+    'ownerNotSetUp' | 'unverifiableOwner' | 'apiKeyBilling'
+  > & {
     failureKind?: string
     credentialSource?: string
   }
@@ -102,6 +105,9 @@ export function getProviderUsageStatusLabel(
 ): string {
   if (p.usageMetadata?.ownerNotSetUp) {
     return getOwnerNotSetUpLabel(p.usageMetadata.ownerNotSetUp, t)
+  }
+  if (p.usageMetadata?.apiKeyBilling) {
+    return t('accounts.claude.apiKey.inputLabel', 'API key')
   }
   // Why: no refresh fixes an unverifiable owner or a login with no usage to read, so never say "Refresh failed".
   if (p.usageMetadata?.unverifiableOwner || isCodexUsageUnavailable(p)) {

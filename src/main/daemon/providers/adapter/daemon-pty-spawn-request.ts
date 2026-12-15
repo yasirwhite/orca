@@ -11,7 +11,10 @@ import {
   type SnapshotCheckpointResult
 } from './daemon-pty-runtime-state'
 import { isDaemonGoneError } from '../../endpoint/identity/daemon-endpoint-errors'
-import { HISTORY_SEED_TRANSFER_PROTOCOL_VERSION } from '../../protocol/daemon-protocol-version'
+import {
+  HISTORY_SEED_TRANSFER_PROTOCOL_VERSION,
+  assertDirectClaudeProcessCapability
+} from '../../protocol/daemon-protocol-version'
 import type { ColdRestoreInfo } from '../../history/restoration/terminal-history-cold-restore-info'
 import { NdjsonLineTooLongError } from '../../../../shared/json-stream/main-process-ndjson-framer'
 import {
@@ -166,6 +169,7 @@ export abstract class DaemonPtySpawnRequest extends DaemonPtyRuntimeState {
         env: opts.env,
         envToDelete: opts.envToDelete,
         command: context.attachOnly ? undefined : opts.command,
+        directProcess: context.attachOnly ? undefined : opts.directProcess,
         ...(!context.attachOnly && opts.startupNotice ? { startupNotice: opts.startupNotice } : {}),
         startupCommandDelivery: context.attachOnly ? undefined : opts.startupCommandDelivery,
         launchAgent: context.attachOnly ? undefined : opts.launchAgent,
@@ -198,6 +202,10 @@ export abstract class DaemonPtySpawnRequest extends DaemonPtyRuntimeState {
       }
       // A reply settles only on the connection that carried its request.
       const answeringConnection = daemonConnectionOrdinal(this.client)
+      assertDirectClaudeProcessCapability(
+        opts.directProcess,
+        this.client.getDaemonIdentity()?.directClaudePty
+      )
       const created = await (opts.signal
         ? this.client.request<CreateOrAttachResult>(
             'createOrAttach',

@@ -1,5 +1,6 @@
-import { ChevronDown, Link } from 'lucide-react'
+import { ChevronDown, Link, Terminal } from 'lucide-react'
 import { toast } from 'sonner'
+import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import { translate } from '@/i18n/i18n'
 import { useTranslate } from '@/i18n/use-translate'
 import type { ClaudeRateLimitAccountsState } from '../../../../../../shared/agent-accounts/managed-account-types'
@@ -14,6 +15,15 @@ import {
 
 export function canOfferClaudeSignInLink(runtime: 'host' | 'wsl' | undefined): boolean {
   return canCopyClaudeSignInLink(navigator.userAgent.includes('Windows'), runtime)
+}
+
+export function canOfferLocalClaudeCodeSignIn(runtime: 'host' | 'wsl'): boolean {
+  return (
+    runtime === 'host' &&
+    !isWebClientLocation() &&
+    navigator.userAgent.includes('Windows') &&
+    !!window.api.claudeAccounts.localSignIn
+  )
 }
 
 /** With `copyLink`, copies the just-started sign-in's link once Claude hands it over. */
@@ -49,11 +59,13 @@ export function ClaudeSignInLinkMenu({
   variant,
   disabled,
   onCopyLink,
+  onOpenConsole,
   className
 }: {
   variant: 'outline' | 'ghost' | 'ghost-muted'
   disabled: boolean
-  onCopyLink: () => void
+  onCopyLink?: () => void
+  onOpenConsole?: () => void
   className?: string
 }): React.JSX.Element {
   const t = useTranslate()
@@ -71,10 +83,18 @@ export function ClaudeSignInLinkMenu({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuItem onSelect={onCopyLink}>
-          <Link />
-          {t('accounts.claude.copySignInLink', 'Copy sign-in link instead')}
-        </DropdownMenuItem>
+        {onCopyLink ? (
+          <DropdownMenuItem onSelect={onCopyLink}>
+            <Link />
+            {t('accounts.claude.copySignInLink', 'Copy sign-in link instead')}
+          </DropdownMenuItem>
+        ) : null}
+        {onOpenConsole ? (
+          <DropdownMenuItem onSelect={onOpenConsole}>
+            <Terminal />
+            {t('accounts.claude.signInUsingConsole', 'Sign in using PowerShell')}
+          </DropdownMenuItem>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   )

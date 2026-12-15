@@ -86,6 +86,9 @@ export function getUsageRosterRowState(
   if (provider.apiSpend) {
     return getApiSpendRowState(provider.apiSpend, mode, t)
   }
+  if (provider.usageMetadata?.apiKeyBilling) {
+    return { kind: 'unavailable', statusLabel: getProviderUsageStatusLabel(provider, t) }
+  }
   const chatBilling = antigravityChatBillingSource(provider.usageMetadata?.chatBilledMethod, t)
   if (chatBilling) {
     return mode === 'verbose'

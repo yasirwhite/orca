@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { Plugin } from 'rolldown'
+import { readSourcesInOrder } from './ordered-source-batches'
 
 // Main only localizes menus, dialogs and notifications; whole renderer catalogs cost ~1 MB per locale.
 const LOCALES_DIR = resolve('src/renderer/src/i18n/locales')
@@ -80,15 +81,12 @@ export function createMainLocaleSubsetPlugin(): Plugin {
           import(scriptUrl('localization/catalog-validation/verify-localization-catalog.mjs')),
           import(scriptUrl('localization/source-extraction/verify-localization-extraction.mjs'))
         ])
-      collectKeyLiterals = extractionScript.collectKeyLiterals
+      const extract = extractionScript.collectKeyLiterals
+      collectKeyLiterals = extract
       const collected: KeyEvidence = { literals: new Set(), dynamicPrefixes: new Set() }
       for (const sourceRoot of KEY_SOURCE_ROOTS) {
-        for (const file of await catalogScript.collectSourceFiles(
-          process.cwd(),
-          resolve(sourceRoot)
-        )) {
-          collectKeyLiterals(await readFile(file, 'utf8'), collected)
-        }
+        const files = await catalogScript.collectSourceFiles(process.cwd(), resolve(sourceRoot))
+        await readSourcesInOrder(files, (source) => extract(source, collected))
       }
       evidence = stripPluralLiterals(collected)
     },

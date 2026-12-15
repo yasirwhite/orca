@@ -22,11 +22,12 @@ type HostSelectionSettings = Partial<
 >
 
 export function markManagedAccountSignedOut<
-  T extends { id: string; lastAuthenticatedAt: number; signedOutAt?: number }
+  T extends { id: string; lastAuthenticatedAt: number; signedOutAt?: number; authMethod?: string }
 >(accounts: readonly T[], accountId: string, signedOutAt: number): T[] | null {
   const match = accounts.find((account) => account.id === accountId)
   if (
     !match ||
+    match.authMethod === 'api-key' ||
     match.lastAuthenticatedAt > signedOutAt ||
     (match.signedOutAt ?? 0) >= signedOutAt
   ) {

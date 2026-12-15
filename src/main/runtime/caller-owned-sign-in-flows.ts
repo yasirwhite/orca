@@ -43,7 +43,7 @@ type Flow<TProvider extends string, TPrompt, TCode, TResult extends object> = {
   ended: AbortController
   stop: SignInFlowStop | null
   done: Promise<void>
-  code: PromiseWithResolvers<TCode>
+  code: PromiseWithResolvers<TCode> | null
   codeSent: boolean
   listeners: Set<() => void>
   silence: ReturnType<typeof setTimeout> | null
@@ -141,7 +141,7 @@ export class CallerOwnedSignInFlows<
     this.active = flow
     this.latest.set(owner, flow)
     this.touch(flow)
-    flow.done = this.runFlow(flow, input)
+    flow.done = this.runFlow(flow, code.promise, input)
     return view(flow)
   }
 
@@ -152,6 +152,7 @@ export class CallerOwnedSignInFlows<
 
   private async runFlow(
     flow: Flow<TProvider, TPrompt, TCode, TResult>,
+    pendingCode: Promise<TCode>,
     input: TInput | undefined
   ): Promise<void> {
     const channel: CallerOwnedSignInChannel<TPrompt, TCode> = {
@@ -166,7 +167,7 @@ export class CallerOwnedSignInFlows<
           this.update(flow, { phase: 'waiting', prompt })
         }
       },
-      nextCode: () => flow.code.promise
+      nextCode: () => pendingCode
     }
     const deadlineMs = this.policy.promptDeadlineMs
     const promptDeadline =
@@ -250,13 +251,16 @@ export class CallerOwnedSignInFlows<
     ) {
       throw new Error('This sign-in is not waiting for a code.')
     }
-    if (flow.codeSent) {
+    if (flow.codeSent || !flow.code) {
       throw new Error('That code was already sent. Wait for the sign-in to finish.')
     }
     const accepted = this.policy.readCode ? this.policy.readCode(flow.status.prompt, code) : code
+    const pendingCode = flow.code
     flow.codeSent = true
-    this.update(flow, { phase: 'verifying' })
-    flow.code.resolve(accepted)
+    // Do not hold the resolved sign-in code or the old link in the status cache.
+    flow.code = null
+    this.update(flow, { phase: 'verifying', prompt: undefined })
+    pendingCode.resolve(accepted)
     return view(flow)
   }
 
@@ -305,7 +309,8 @@ export class CallerOwnedSignInFlows<
       clearTimeout(flow.silence)
       flow.silence = null
     }
-    flow.code.reject(new Error(NOT_ACTIVE))
+    flow.code?.reject(new Error(NOT_ACTIVE))
+    flow.code = null
     flow.ended.abort()
   }
 

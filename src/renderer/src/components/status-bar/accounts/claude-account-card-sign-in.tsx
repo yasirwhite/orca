@@ -78,6 +78,7 @@ export function useOpenClaudeAccountSettings(
 export function claudeAccountCardSignIn({
   claude,
   target,
+  showAction = true,
   signingInId,
   disabled,
   onSignIn
@@ -85,6 +86,7 @@ export function claudeAccountCardSignIn({
   claude: ProviderRateLimits | null
   /** The account the card shows, if any. */
   target: { id: string | null; label: string; needsSignIn?: boolean } | undefined
+  showAction?: boolean
   signingInId: string | null
   disabled: boolean
   onSignIn: (accountId: string) => void
@@ -93,8 +95,8 @@ export function claudeAccountCardSignIn({
   const signedOut =
     target?.needsSignIn === true || claude?.usageMetadata?.failureKind === 'missing-credentials'
   const accountId = target?.id
-  if (!signedOut || !target || !accountId) {
-    return undefined
+  if (!showAction || !signedOut || !target || !accountId) {
+    return target?.needsSignIn ? <ClaudeAccountCardSignedOutStatus /> : undefined
   }
   return (
     <ClaudeAccountCardSignedOut
@@ -103,6 +105,15 @@ export function claudeAccountCardSignIn({
       disabled={disabled || signingInId !== null}
       onSignIn={() => onSignIn(accountId)}
     />
+  )
+}
+
+function ClaudeAccountCardSignedOutStatus(): React.JSX.Element {
+  const t = useTranslate()
+  return (
+    <div role="status" className="font-medium">
+      {t('auto.components.status.bar.StatusBar.signedOutAccounts', 'Signed out')}
+    </div>
   )
 }
 

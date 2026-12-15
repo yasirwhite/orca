@@ -1,5 +1,6 @@
 import { defineMethod, type RpcContext, notShared } from '../../core'
 import { ACCOUNT_SUBSCRIPTION_METHOD } from './account-subscription-method'
+import { ACCOUNT_LIST_METHOD } from './account-list-method'
 import { ACCOUNT_RENAME_METHODS } from './account-rename-methods'
 import { DATA_ACCOUNT_METHODS } from './data-account-methods'
 import { CLAUDE_RESET_GRANT_METHOD } from './claude-reset-grant-method'
@@ -7,7 +8,6 @@ import type { OrcadFeature } from '../../startup/orcad-readiness'
 import { rpcCallerOperationKey } from '../../callers/rpc-caller-identity'
 import { HostAccountSignInFlows } from '../../../agent-session/environment/host-account-sign-in-flows'
 import type { OrcaRuntimeService } from '../../../orca-runtime'
-import type { RateLimitService } from '../../../../rate-limits/service/rate-limit-service'
 import {
   AccountsUnsubscribeParams,
   BeginClaudeSignInParams,
@@ -15,8 +15,6 @@ import {
   AddClaudeFromConfigDirParams,
   AddCodexFromHomeParams,
   ConsumeCodexResetCreditParams,
-  type ExplicitUsageRefreshProvider,
-  ListAccountsParams,
   RemoveAccountParams,
   SelectAccountParams,
   SelectClaudeAccountParams,
@@ -27,10 +25,6 @@ import {
   HostAccountSignInCodeParams
 } from '../../../../../shared/rpc-contract/accounts/accounts-params'
 import { HostAccountLaunchEnvParams } from '../../../../../shared/agent-launch/startup/host-account-launch-env'
-import { withTimeout } from '../../../../../shared/concurrency/promise-timeout-fallback'
-
-// Why 10s: well under the CLI's 60s request timeout even when several Codex homes probe slowly.
-const STALE_USAGE_WAIT_MS = 10_000
 
 const hostSignIns = new WeakMap<OrcaRuntimeService, HostAccountSignInFlows>()
 function hostSignInFlows(runtime: OrcaRuntimeService): HostAccountSignInFlows {
@@ -50,47 +44,6 @@ function signInOwner({ caller }: Pick<RpcContext, 'caller'>): string {
     throw new Error('This client cannot add accounts on this host.')
   }
   return rpcCallerOperationKey(caller)
-}
-
-async function refreshExplicitProviderUsage(
-  rateLimits: RateLimitService | null,
-  provider: ExplicitUsageRefreshProvider
-): Promise<void> {
-  if (!rateLimits) {
-    return
-  }
-  if (provider === 'claude' || provider === 'codex') {
-    const state = await rateLimits.getState()
-    await Promise.all(
-      provider === 'claude'
-        ? [
-            rateLimits.refreshClaudeForTarget(state.claudeTarget, true),
-            rateLimits.fetchInactiveClaudeAccountsOnOpen(false, true)
-          ]
-        : [
-            rateLimits.refreshCodexForUser(state.codexTarget),
-            rateLimits.fetchInactiveCodexAccountsOnOpen()
-          ]
-    )
-    return
-  }
-  const byProvider: Record<
-    Exclude<ExplicitUsageRefreshProvider, 'claude' | 'codex'>,
-    () => Promise<unknown>
-  > = {
-    antigravity: async () => {
-      await rateLimits.refreshAntigravity({ allowDisabled: false })
-      void rateLimits.fetchInactiveAntigravityAccountsOnOpen(true).catch(() => {})
-    },
-    kimi: () => rateLimits.refreshKimi(),
-    grok: () => rateLimits.refreshGrok(),
-    cursor: () => rateLimits.refreshCursor(),
-    copilot: () => rateLimits.refreshCopilot(),
-    'opencode-go': () => rateLimits.refreshOpenCodeGo(),
-    zcode: () => rateLimits.refreshZcode(),
-    deepseek: () => rateLimits.refreshDeepSeek()
-  }
-  await byProvider[provider]()
 }
 
 const ACCOUNT_METHOD_DEFINITIONS = [
@@ -143,27 +96,7 @@ const ACCOUNT_METHOD_DEFINITIONS = [
     }
   }),
   ...DATA_ACCOUNT_METHODS,
-  defineMethod({
-    name: 'accounts.list',
-    ...notShared('workspace'),
-    params: ListAccountsParams,
-    handler: async (params, { runtime }) => {
-      // Refresh before replying: unfocused desktop polling and unopened account caches can leave mobile usage stale.
-      if (params.refreshProvider) {
-        await refreshExplicitProviderUsage(runtime.getUsageRateLimits(), params.refreshProvider)
-      } else if (params.refreshUsage) {
-        await runtime.refreshAccountsForMobile(params.displayedAccounts)
-      } else if (params.refreshStaleUsage) {
-        // Slow inactive-account probes keep running; the caller gets what settled in time.
-        await withTimeout(
-          runtime.refreshAccountsForMobileSubscriber(),
-          STALE_USAGE_WAIT_MS,
-          undefined
-        )
-      }
-      return runtime.getAccountsSnapshot()
-    }
-  }),
+  ACCOUNT_LIST_METHOD,
   defineMethod({
     name: 'accounts.selectClaude',
     ...notShared('accounts-admin'),

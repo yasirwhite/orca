@@ -67,12 +67,12 @@ export type AccountSwitchStatePatch = Pick<
 export const MANAGED_ACCOUNT_LANES: Record<OrderedAccountProvider, ManagedAccountLane> = {
   claude: {
     provider: 'claude',
-    accounts: (s) => s.claudeManagedAccounts,
+    accounts: (s) => s.claudeManagedAccounts?.filter((account) => account.authMethod !== 'api-key'),
     hostId: (s) => hostSelectionId('claude', s)
   },
   codex: {
     provider: 'codex',
-    accounts: (s) => s.codexManagedAccounts,
+    accounts: (s) => s.codexManagedAccounts?.filter((account) => account.authMethod !== 'api-key'),
     hostId: (s) => hostSelectionId('codex', s)
   }
 }

@@ -123,6 +123,7 @@ export class DaemonTerminalAdmission {
         env: payload.env,
         envToDelete: payload.envToDelete,
         command: payload.command,
+        directProcess: payload.directProcess,
         ...(typeof payload.startupNotice === 'string'
           ? { startupNotice: payload.startupNotice }
           : {}),

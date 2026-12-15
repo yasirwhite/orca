@@ -2,6 +2,24 @@ import type Database from '../../sqlite/sync-database'
 import { storageCapacityErrorCode } from '../../../shared/errors/storage-capacity-error'
 import { isSqliteDriverError } from '../../sqlite/sqlite-read-failure'
 import { settleJournalLazyOutputs } from './journal-stored-output'
+import { parentPort } from 'node:worker_threads'
+
+function reportSlowBatchPhase(phase: string, startedAt: number): void {
+  const duration = performance.now() - startedAt
+  if (duration < 1_000) {
+    return
+  }
+  try {
+    parentPort?.postMessage({
+      type: 'writer-diagnostic',
+      category: 'phase',
+      phase,
+      durationMs: Math.round(duration)
+    })
+  } catch {
+    // Diagnostics must never alter transaction outcomes.
+  }
+}
 
 export type JournalSqlBatchOutcome<Value> =
   | { committed: true; value: Value }
@@ -80,14 +98,24 @@ export class JournalSqlBatch {
           this.db.pragma('checkpoint_fullfsync=ON')
         }
       }
-      this.db.exec('BEGIN IMMEDIATE')
+      let phaseStartedAt = performance.now()
+      try {
+        this.db.exec('BEGIN IMMEDIATE')
+      } finally {
+        reportSlowBatchPhase('begin', phaseStartedAt)
+      }
       began = true
       for (const command of drain) {
         this.db.exec('SAVEPOINT journal_command')
         try {
           const value = await apply(command)
           // Restored from this command's state: a later write in the batch may bump its revision.
-          settleJournalLazyOutputs(value)
+          phaseStartedAt = performance.now()
+          try {
+            settleJournalLazyOutputs(value)
+          } finally {
+            reportSlowBatchPhase('materialize', phaseStartedAt)
+          }
           this.db.exec('RELEASE journal_command')
           outcomes.push({ committed: true, value })
         } catch (error) {
@@ -101,7 +129,12 @@ export class JournalSqlBatch {
         }
       }
       committing = true
-      this.db.exec('COMMIT')
+      phaseStartedAt = performance.now()
+      try {
+        this.db.exec('COMMIT')
+      } finally {
+        reportSlowBatchPhase('commit', phaseStartedAt)
+      }
     } catch (cause) {
       let rollback: unknown
       let rolledBack = !this.db.isTransaction && storageCapacityErrorCode(cause) === 'SQLITE_FULL'

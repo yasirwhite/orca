@@ -15,6 +15,7 @@ import type {
 } from './worker-view-results'
 
 type WorkerShowFields = {
+  serviceTier?: string
   settings?: ReturnType<typeof workerSettings>
   dispatchId: string
   taskId?: string
@@ -45,6 +46,21 @@ type WorkerShowFields = {
   next?: string
 }
 
+function workerServiceTier(startOptions: unknown): string | undefined {
+  if (typeof startOptions !== 'object' || startOptions === null || !('launch' in startOptions)) {
+    return undefined
+  }
+  const launch = startOptions.launch
+  if (typeof launch !== 'object' || launch === null || !('effective' in launch)) {
+    return undefined
+  }
+  const effective = launch.effective
+  if (typeof effective !== 'object' || effective === null || !('serviceTier' in effective)) {
+    return undefined
+  }
+  return typeof effective.serviceTier === 'string' ? effective.serviceTier : undefined
+}
+
 export const WORKER_SHOW_VIEW: OrchestrationAgentView<WorkerShowResult, WorkerShowFields> = {
   fields: (value) => {
     const wait = value.observation?.agentWait
@@ -57,6 +73,7 @@ export const WORKER_SHOW_VIEW: OrchestrationAgentView<WorkerShowResult, WorkerSh
       followUpOf: value.dispatch?.followUpOf ?? undefined,
       state: value.worker.state,
       stage: value.worker.stage,
+      serviceTier: workerServiceTier(value.worker.startOptions),
       settings: workerSettings(value.worker.startOptions),
       liveness: livenessField(value.projection),
       activity: knownActivity(value.projection),

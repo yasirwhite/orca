@@ -120,7 +120,7 @@ export class RateLimitService extends RateLimitServiceTargetUsageRead {
     this.claudeOAuthUsageEnabledResolver = resolver
   }
 
-  // Retain only readings actually received from the terminal feed.
+  // Keep live terminal readings and known API-key billing when OAuth polling is disabled.
   discardClaudeOAuthUsage(): void {
     this.claudeUsageAbortController.abort()
     this.claudeUsageAbortController = new AbortController()

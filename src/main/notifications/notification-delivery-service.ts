@@ -1,5 +1,6 @@
 // Set tray attention before gates and fan out to phones before desktop early returns.
 import type { BrowserWindow } from 'electron'
+import { chatPaneKeySessionId } from '../../shared/agent-session/view/chat-pane-address'
 import type {
   NotificationDispatchRequest,
   NotificationDispatchResult,
@@ -98,6 +99,11 @@ export function createNotificationDeliveryService(
 
   return {
     dispatch: (request) => {
+      const sessionId = request.structuredOrigin?.sessionId ??
+        (request.paneKey ? chatPaneKeySessionId(request.paneKey) : null)
+      if (sessionId && deps.readNotificationSettings().mutedAgentSessionIds?.includes(sessionId)) {
+        return { delivered: false, reason: 'source-disabled' }
+      }
       if (request.executionHost && request.notificationId) {
         request = {
           ...request,

@@ -1,7 +1,4 @@
-import {
-  getManagedAccountDisplayName,
-  getManagedAccountInlineLabel
-} from '../../../../../shared/agent-accounts/managed-account-display-names'
+import { getManagedAccountDisplayName } from '../../../../../shared/agent-accounts/managed-account-display-names'
 import type { GlobalSettings } from '../../../../../shared/settings/global-settings-types'
 import { resolveClaudeRuntimeSelection } from '../../../../../shared/claude-runtime-selection'
 import {
@@ -10,7 +7,7 @@ import {
 } from '../../../../../shared/claude-account-identity'
 import type { ClaudeRateLimitAccountsState } from '../../../../../shared/agent-accounts/managed-account-types'
 import { translate } from '@/i18n/i18n'
-import { getClaudeAccountOrganizationLabel } from '@/lib/provider-accounts/claude-account-label'
+import { claudeSwitcherTarget } from './claude-switcher-target'
 import {
   getCodexStatusRuntimeKey,
   getCodexStatusRuntimeLabel,
@@ -134,41 +131,14 @@ export function buildClaudeStatusSwitchGroups(
           active: activeId === null,
           runtimeTarget: target
         },
-        ...identities.map(({ selected, representative, usable }) => {
-          const account = selected ?? usable ?? representative
-          const signedOut = !!account.needsSignIn
-          const organization =
-            getClaudeAccountOrganizationLabel(account) ??
-            translate('accounts.claude.personalOrganization', 'Personal')
-          return {
-            id: account.id,
-            usageAccountId: usable?.id ?? account.id,
-            usableAccountId: usable?.id ?? null,
-            ...(account.runsOnSystemDefault ? { runsOnSystemDefault: true } : {}),
-            label: getManagedAccountInlineLabel(account),
-            active: selected !== undefined,
-            runtimeTarget: target,
-            detail: [
-              signedOut
-                ? translate('auto.components.status.bar.StatusBar.signedOutAccounts', 'Signed out')
-                : null,
-              organization,
-              target.runtime === 'wsl' ? getCodexStatusRuntimeLabel(target) : null
-            ]
-              .filter(Boolean)
-              .join(' · '),
-            ...(signedOut
-              ? {
-                  disabled: true,
-                  needsSignIn: true,
-                  hint: translate(
-                    'accounts.claude.signInRequired',
-                    'Sign in again to use this account'
-                  )
-                }
-              : {})
-          }
-        })
+        ...identities.map(({ selected, representative, usable }) =>
+          claudeSwitcherTarget(
+            selected ?? usable ?? representative,
+            usable,
+            selected !== undefined,
+            target
+          )
+        )
       ]
     }
   }

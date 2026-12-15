@@ -1,11 +1,134 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { agentSessionAccountHome } from '../../../shared/agent-session/lifecycle/accounts/agent-session-account-home'
+import { installClaudeProfileRouter } from '../../claude-accounts/profiles/routing/claude-profile-installed-router'
+import { ClaudeProfileRouter } from '../../claude-accounts/profiles/routing/claude-profile-router'
+import {
+  claudeApiKeyFile,
+  readClaudeApiKey
+} from '../../claude-accounts/runtime-auth/claude-api-key'
 import { createAgentModelCatalogFilePersistence } from '../../native-chat/agent-model-catalog/agent-model-catalog-persistence'
 import { AgentModelCatalogStore } from '../../native-chat/agent-model-catalog/agent-model-catalog-store'
-import { createClaudeModelCatalogProbe } from './claude-model-catalog-probe'
+import { createClaudeModelCatalogProbe, runClaudeListing } from './claude-model-catalog-probe'
+
+vi.mock(import('../../claude-accounts/runtime-auth/claude-api-key'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  readClaudeApiKey: vi.fn()
+}))
+
+it('authenticates both catalog probes as the pinned API-key account without affecting other homes', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'orca-claude-api-catalog-'))
+  const apiKey = 'sk-ant-fixture-not-a-real-credential'
+  const configuredEnv = { CLAUDE_CODE_USE_VERTEX: '1' }
+  const router = new ClaudeProfileRouter({
+    getSettings: () => ({
+      claudeManagedAccounts: [
+        {
+          id: 'api-account',
+          email: 'API key account',
+          authMethod: 'api-key',
+          managedAuthPath: '',
+          createdAt: 0,
+          updatedAt: 0,
+          lastAuthenticatedAt: 0
+        }
+      ],
+      activeClaudeManagedAccountId: null,
+      activeClaudeManagedAccountIdsByRuntime: { host: null, wsl: {} },
+      agentStatusHooksEnabled: false,
+      disabledTuiAgents: []
+    }),
+    dataRoot: root,
+    userHome: root,
+    env: {}
+  })
+  const accountDir = router.accountHome('api-account')
+  const otherDir = join(root, 'other-home')
+  const executable = join(root, process.platform === 'win32' ? 'claude.cmd' : 'claude')
+  const envs: NodeJS.ProcessEnv[] = []
+  const deps = {
+    resolveInheritedEnv: async () => ({ PATH: root, ...configuredEnv }),
+    resolveCommand: () => ({ command: executable, prefixArgs: [] }),
+    resolveAuthPolicy: () => ({ account: 'managed' as const }),
+    runListing: vi.fn<
+      NonNullable<Parameters<typeof createClaudeModelCatalogProbe>[0]['runListing']>
+    >(async (_request, options) => {
+      const env = options.inheritedEnv ?? {}
+      envs.push(env)
+      const replies = {
+        'orca-model-discovery': { models: [{ value: 'fixture-model' }] },
+        'orca-model-settings': { applied: {}, effective: {} },
+        'orca-signin-discovery': {
+          account: {
+            tokenSource: 'none',
+            apiKeySource: env.ANTHROPIC_API_KEY ? 'ANTHROPIC_API_KEY' : 'none'
+          }
+        }
+      }
+      return Object.entries(replies)
+        .map(([requestId, result]) =>
+          JSON.stringify({
+            type: 'control_response',
+            response: { subtype: 'success', request_id: requestId, response: result }
+          })
+        )
+        .join('\n')
+    })
+  }
+  const probe = createClaudeModelCatalogProbe(deps)
+  const home = (path: string) =>
+    agentSessionAccountHome({ accountHomeVariable: 'CLAUDE_CONFIG_DIR' }, path)
+  installClaudeProfileRouter(router)
+  const readKey = vi.mocked(readClaudeApiKey)
+  try {
+    await mkdir(accountDir, { recursive: true })
+    await writeFile(executable, '', { mode: 0o755 })
+    const resolved = await probe.resolve!(home(accountDir), root, 'snapshot')
+    expect(readKey).not.toHaveBeenCalled()
+    await writeFile(claudeApiKeyFile(accountDir), 'sealed-fixture')
+    const updated = await probe.resolve!(home(accountDir), root, 'snapshot')
+    expect(updated.inputStamp).not.toBe(resolved.inputStamp)
+    expect(updated.identity).toEqual(resolved.identity)
+    expect(readKey).not.toHaveBeenCalled()
+
+    readKey.mockResolvedValueOnce(apiKey)
+    const result = await updated.run()
+    expect(result.accountKnown).toBe(true)
+    expect(result.unavailable).toBeUndefined()
+    expect(JSON.stringify(result)).not.toContain(apiKey)
+    expect(envs[0]).toMatchObject({
+      ANTHROPIC_API_KEY: apiKey,
+      ANTHROPIC_BASE_URL: 'https://api.anthropic.com',
+      CLAUDE_CODE_USE_VERTEX: '0'
+    })
+
+    readKey.mockResolvedValueOnce(apiKey)
+    await runClaudeListing(deps, {
+      accountHomePath: accountDir,
+      cwd: root,
+      site: 'test',
+      stdin: ''
+    })
+    expect(envs[1].ANTHROPIC_API_KEY).toBe(apiKey)
+    expect(readKey).toHaveBeenCalledTimes(2)
+
+    const otherResult = await probe(home(otherDir), { cwd: root })
+    expect(otherResult.unavailable).toEqual({ reason: 'notSignedIn', account: 'managed' })
+    expect(envs[2].ANTHROPIC_API_KEY).toBeUndefined()
+    expect(envs[2].CLAUDE_CODE_USE_VERTEX).toBe('1')
+    expect(readKey).toHaveBeenCalledTimes(2)
+
+    readKey.mockRejectedValueOnce(new Error('The Anthropic API key is unavailable.'))
+    await expect(updated.run()).rejects.toThrow('The Anthropic API key is unavailable.')
+    expect(deps.runListing).toHaveBeenCalledTimes(3)
+  } finally {
+    installClaudeProfileRouter(undefined)
+    readKey.mockReset()
+    await rm(root, { recursive: true, force: true })
+  }
+})
 
 it('re-stamps the Claude catalog when the gateway model cache changes', async () => {
   const root = await mkdtemp(join(tmpdir(), 'orca-claude-catalog-stamp-'))

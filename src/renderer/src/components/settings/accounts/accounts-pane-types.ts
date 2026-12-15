@@ -63,6 +63,7 @@ export type AccountsPaneProps = {
 export type ProviderAccountAction =
   | 'idle'
   | 'adding'
+  | 'saving-api-key'
   | `reauth:${string}`
   | `remove:${string}`
   | `select:${string}`

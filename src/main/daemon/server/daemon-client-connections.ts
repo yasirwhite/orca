@@ -1,4 +1,5 @@
 import { daemonHelloResizeModel } from '../protocol/daemon-history-replay-pty'
+import { directClaudePtyHello } from '../protocol/daemon-protocol-version'
 import type { Socket } from 'node:net'
 import { StringDecoder } from 'node:string_decoder'
 import { isDaemonRequestFrame, isHelloFrame } from './daemon-client-frame-guards'
@@ -184,13 +185,13 @@ export class DaemonClientConnections {
       encodeNdjson({
         type: 'hello',
         ok: true,
-        // Negotiate on the last NDJSON line before the client switches to binary frames.
         ...(streamFraming === BINARY_STREAM_FRAMING ? { streamFraming } : {}),
         ...daemonHelloResizeModel(),
         ...(hello.role === 'control' ? { visibleProjectionSnapshots: true } : {}),
         ...(identity.launchNonce && identity.startedAtMs
           ? {
               daemonIdentity: {
+                ...directClaudePtyHello(this.options.protocolVersion),
                 ...(identity.providerSpawn ? { providerSpawn: true } : {}),
                 ...(identity.providerRelay ? { providerRelay: true } : {}),
                 ...(identity.providerRelayKeep ? { providerRelayKeep: true } : {}),

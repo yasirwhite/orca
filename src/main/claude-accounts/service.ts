@@ -126,6 +126,10 @@ export class ClaudeAccountService {
     return this.signInHidden({ runtime: target.runtime, wslDistro: target.wslDistro }, copyLink)
   }
 
+  addApiKeyAccount(key: string, accountId?: string): Promise<ClaudeRateLimitAccountsState> {
+    return this.serializeMutation(() => this.registration.addApiKeyAccount(key, accountId))
+  }
+
   reauthenticateAccount(
     accountId: string,
     copyLink = false
@@ -142,14 +146,21 @@ export class ClaudeAccountService {
   /** Adds a host account, or re-authenticates `accountId`, through a code pasted on another device. */
   signInWithPastedCode(
     channel: HostAccountSignInChannel,
-    accountId?: string
+    accountId?: string,
+    useLocalBrowser = false
   ): Promise<ClaudeRateLimitAccountsState> {
     this.supersedePendingLogin()
     return this.mutateAccounts(() =>
       this.registration.signIn(accountId ? { accountId } : { runtime: 'host' }, (folder) =>
-        runClaudePastedCodeLogin(folder, this.runProxiedLoginCommand, channel, (cancel) => {
-          this.cancelPendingClaudeLogin = cancel
-        })
+        runClaudePastedCodeLogin(
+          folder,
+          this.runProxiedLoginCommand,
+          channel,
+          (cancel) => {
+            this.cancelPendingClaudeLogin = cancel
+          },
+          useLocalBrowser
+        )
       )
     )
   }
@@ -280,6 +291,11 @@ export class ClaudeAccountService {
     }
     this.selectionPending = false
     this.selectionRouteUnknown = false
+    if (outcome === 'billing-changed') {
+      this.selectionRevision += 1
+      this.selectionRecheckOwed = false
+      return
+    }
     if (outcome === 'moved') {
       this.selectionRevision += 1
     } else if (!this.selectionRecheckOwed) {

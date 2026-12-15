@@ -1,3 +1,4 @@
+import { CLAUDE_NON_SUBSCRIPTION_USAGE_MESSAGE } from '../../../rate-limits/providers/claude/claude-usage-result'
 import type { ClaudeProfileRouter } from './claude-profile-router'
 import type { ClaudeEnvPatch } from '../../runtime-auth/environment'
 import type { ClaudeRuntimeAuthPreparation } from '../../runtime-auth/runtime-auth-types'
@@ -66,4 +67,14 @@ export function claudeHostLaunchPreparation(
       wslDistro: null
     }
   }
+}
+
+export function withClaudeApiKeyUsagePolicy(
+  router: Pick<ClaudeProfileRouter, 'savedAccount'>,
+  preparation: ClaudeRuntimeAuthPreparation
+): ClaudeRuntimeAuthPreparation {
+  const accountId = preparation.readingAccount?.accountId
+  return accountId && router.savedAccount(accountId)?.authMethod === 'api-key'
+    ? { ...preparation, apiKeyAccount: true, usageError: CLAUDE_NON_SUBSCRIPTION_USAGE_MESSAGE }
+    : preparation
 }

@@ -22,6 +22,12 @@ import type { ClaudeCommandConfig } from './claude-command-process'
 import { findDuplicateClaudeAccount } from './claude-duplicate-account'
 import { invalidateClaudeLoginRenewalChecks } from '../runtime-auth/claude-login-renewal-due'
 import {
+  claudeApiKeySecureStore,
+  normalizeClaudeApiKey,
+  saveClaudeApiKey
+} from '../runtime-auth/claude-api-key'
+import { approveClaudeApiKey } from '../runtime-auth/claude-api-key-launch'
+import {
   getClaudeSelectionTargetForAccount,
   normalizeClaudeAccountSelectionTarget,
   type ClaudeAccountSelectionTarget
@@ -73,8 +79,57 @@ export class ClaudeAccountRegistration {
     }
   }
 
+  async addApiKeyAccount(input: string, accountId?: string): Promise<ClaudeRateLimitAccountsState> {
+    const { store, runtimeAuth, selection } = this.deps
+    const key = normalizeClaudeApiKey(input)
+    const accounts = store.getSettings().claudeManagedAccounts
+    const saved = accounts.find((account) => account.authMethod === 'api-key')
+    if (accountId !== undefined && saved?.id !== accountId) {
+      throw new Error('That Anthropic API key account no longer exists.')
+    }
+    if (saved && accountId === undefined) {
+      throw new Error('Replace the saved Anthropic API key to use a different one.')
+    }
+
+    claudeApiKeySecureStore()
+    const id = saved?.id ?? randomUUID()
+    const target = { runtime: 'host' } as const
+    const folder = await runtimeAuth.prepareAccountFolder(id, target)
+    try {
+      await approveClaudeApiKey(folder.readPath, key)
+      await saveClaudeApiKey(folder.readPath, key)
+
+      const now = Date.now()
+      selection.saveSettings({
+        claudeManagedAccounts: [
+          ...store.getSettings().claudeManagedAccounts.filter((account) => account.id !== id),
+          {
+            id,
+            email: 'Anthropic API key',
+            managedAuthPath: folder.readPath,
+            managedAuthRuntime: 'host',
+            authMethod: 'api-key',
+            createdAt: saved?.createdAt ?? now,
+            updatedAt: now,
+            lastAuthenticatedAt: now
+          }
+        ]
+      })
+    } catch (error) {
+      if (!saved && !selection.findAccount(id)) {
+        await runtimeAuth.removeAccountFolder(id, target).catch(() => {})
+      }
+      throw error
+    }
+    selection.refreshUsage(undefined, target)
+    return selection.list()
+  }
+
   private async prepare(request: ClaudeSignInRequest) {
     const saved = request.accountId ? this.deps.selection.requireAccount(request.accountId) : null
+    if (saved?.authMethod === 'api-key') {
+      throw new Error('Replace this Anthropic API key in Usage & Accounts.')
+    }
     const target = saved ? getClaudeSelectionTargetForAccount(saved) : signInTarget(request)
     const accountId = saved?.id ?? randomUUID()
     const folder = await this.deps.runtimeAuth.prepareAccountFolder(accountId, target)
@@ -94,6 +149,9 @@ export class ClaudeAccountRegistration {
   ): Promise<ClaudeRateLimitAccountsState> {
     const { store, rateLimits, runtimeAuth, selection } = this.deps
     const saved = selection.findAccount(signIn.accountId)
+    if (saved?.authMethod === 'api-key') {
+      throw new Error('Replace this Anthropic API key in Usage & Accounts.')
+    }
     const target = saved ? getClaudeSelectionTargetForAccount(saved) : signInTarget(signIn)
     // Merge onboarding into the state file created by login.
     const folder = await runtimeAuth.prepareAccountFolder(signIn.accountId, target)

@@ -23,6 +23,34 @@ export function readStreamDataAccountsSnapshot(): Pick<AccountsSnapshot, 'openco
   return snapshot
 }
 
+export function claudeSelectionTouchesApiKey(
+  state: AccountsSnapshot['claude'],
+  before: string | null,
+  after: string | null
+): boolean {
+  return state.accounts.some(
+    (entry) => entry.authMethod === 'api-key' && (entry.id === before || entry.id === after)
+  )
+}
+
+/** Older mobile clients use a strict Claude auth-method enum; their roster must still decode. */
+export function accountsSnapshotForMobile(snapshot: AccountsSnapshot): AccountsSnapshot {
+  if (!snapshot.claude.accounts.some((account) => account.authMethod === 'api-key')) {
+    return snapshot
+  }
+  return {
+    ...snapshot,
+    claude: {
+      ...snapshot.claude,
+      accounts: snapshot.claude.accounts.map((account) =>
+        account.authMethod === 'api-key'
+          ? { ...account, authMethod: 'unknown' as const, apiKeyAccount: true as const }
+          : account
+      )
+    }
+  }
+}
+
 export async function readRuntimeAccountsSnapshot(
   services: RuntimeAccountServices,
   dataAccounts: () => Pick<AccountsSnapshot, 'opencode' | 'devin'>

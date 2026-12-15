@@ -1,4 +1,6 @@
-import { existsSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { dirname } from 'node:path'
+import { writeFileAtomically } from '../../../filesystem/atomic-file-publication'
 import { removeClaudeAccountFolder } from '../../sign-in/claude-account-folder'
 import { claudeProfileMarkerPath, type ClaudeProfileDescriptor } from '../claude-profile-paths'
 import type { ClaudeProfileSetupReport } from '../setup/claude-profile-setup'
@@ -56,4 +58,12 @@ export function createAccountRemovalLock() {
       }
     }
   }
+}
+
+export function writeClaudeProfilePointer(path: string, home: string): true {
+  if (!existsSync(path) || readFileSync(path, 'utf8') !== home) {
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
+    writeFileAtomically(path, home, { mode: 0o600 })
+  }
+  return true
 }

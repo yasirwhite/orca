@@ -48,10 +48,20 @@ import type { JournalSqlPointRead, JournalSqlPointReadResult } from './journal-s
 export async function readJournalSqlFindTexts(
   db: Database.Database,
   sessionId: string,
-  operation: JournalFindTextsRead
+  operation: JournalFindTextsRead,
+  onTiming?: (phase: 'import' | 'query', elapsedMs: number) => void
 ): Promise<JournalFindTextsResult> {
+  const importStarted = performance.now()
   const { readJournalFindTexts } = await import('./journal-domain-find-texts')
-  return readJournalSqlProjection(db, sessionId, (scope) => readJournalFindTexts(scope, operation))
+  onTiming?.('import', performance.now() - importStarted)
+  const queryStarted = performance.now()
+  try {
+    return readJournalSqlProjection(db, sessionId, (scope) =>
+      readJournalFindTexts(scope, operation)
+    )
+  } finally {
+    onTiming?.('query', performance.now() - queryStarted)
+  }
 }
 
 /** Point procedures decode only the named entity and its captured incarnations. */

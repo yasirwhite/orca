@@ -1,15 +1,17 @@
 import {
   claudeAccountUsagePreparation,
   claudeHostLaunchEnv,
-  claudeHostLaunchPreparation
+  claudeHostLaunchPreparation,
+  withClaudeApiKeyUsagePolicy
 } from './claude-account-usage-preparation'
 import { claudeSystemDefaultRunsAnotherAccount } from './claude-profile-routed-home'
 import { claudeProfileSelectionHomes } from './claude-profile-selection-homes'
 import * as profileLifecycle from './claude-profile-launch-preparation'
 import { getClaudeAgentViewService } from '../../../claude/agent-view/agent-view-service'
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
+import { normalizeRuntimePathForLocalPlatform } from '../../../../shared/file-access/cross-platform-path'
 import { isAgentStatusHooksEnabledForAgent } from '../../../../shared/agent-hook-listener/configuration/agent-status-hooks-setting'
 import {
   CLAUDE_PROFILE_POINTER_ENV,
@@ -20,7 +22,6 @@ import { claudeProfileMissing } from './claude-profile-launch-errors'
 import type { GlobalSettings } from '../../../../shared/settings/global-settings-types'
 import type { ClaudeManagedAccount } from '../../../../shared/agent-accounts/managed-account-types'
 import { probeRecentClaudeCliVersion } from '../../../claude/cli-capabilities/claude-hook-event-versions'
-import { writeFileAtomically } from '../../../filesystem/atomic-file-publication'
 import { resolveClaudeCommand } from '../../../codex-cli/command'
 import {
   describeClaudeProfile,
@@ -116,7 +117,9 @@ export class ClaudeProfileRouter {
   }
 
   accountLogin(accountId: string): ClaudeFolderLogin | null {
-    return readClaudeFolderLogin(claudeStateFile(this.accountHome(accountId), this.userHome))
+    return this.savedAccount(accountId)?.authMethod === 'api-key'
+      ? null
+      : readClaudeFolderLogin(claudeStateFile(this.accountHome(accountId), this.userHome))
   }
 
   systemDefaultLogin(maxAgeMs = 0): ClaudeFolderLogin | null {
@@ -130,7 +133,7 @@ export class ClaudeProfileRouter {
 
   /** Reuse a matching System default login until a legacy account signs in separately. */
   coveredBySystemDefault(accountId: string): boolean {
-    if (this.accountLogin(accountId)) {
+    if (this.savedAccount(accountId)?.authMethod === 'api-key' || this.accountLogin(accountId)) {
       return false
     }
     const saved = this.savedAccount(accountId)
@@ -173,13 +176,10 @@ export class ClaudeProfileRouter {
       rmSync(this.pointerPath, { force: true })
       return false
     }
-    const home = this.routedProfile()?.home ?? ''
-    // Avoid rewriting the pointer on every launch.
-    if (!existsSync(this.pointerPath) || readFileSync(this.pointerPath, 'utf8') !== home) {
-      mkdirSync(dirname(this.pointerPath), { recursive: true, mode: 0o700 })
-      writeFileAtomically(this.pointerPath, home, { mode: 0o600 })
-    }
-    return true
+    const profile = this.routedProfile()
+    const home =
+      profile && this.savedAccount(profile.accountId)?.authMethod !== 'api-key' ? profile.home : ''
+    return profileLifecycle.writeClaudeProfilePointer(this.pointerPath, home)
   }
 
   private setUpInBackground(profile: ClaudeProfileDescriptor): void {
@@ -211,6 +211,19 @@ export class ClaudeProfileRouter {
 
   accountHome(accountId: string): string {
     return this.describe(accountId).home
+  }
+
+  isApiKeyAccountHome(home: string): boolean {
+    const target = normalizeRuntimePathForLocalPlatform(home, process.platform)
+    return this.args
+      .getSettings()
+      .claudeManagedAccounts.some(
+        (account) =>
+          account.authMethod === 'api-key' &&
+          account.managedAuthRuntime !== 'wsl' &&
+          normalizeRuntimePathForLocalPlatform(this.accountHome(account.id), process.platform) ===
+            target
+      )
   }
 
   async prepareAccount(accountId: string): Promise<string> {
@@ -313,6 +326,9 @@ export class ClaudeProfileRouter {
       // Refresh without delaying terminal creation.
       const profile = this.routedProfile()
       if (profile) {
+        if (this.savedAccount(profile.accountId)?.authMethod === 'api-key') {
+          return base
+        }
         this.setUpInBackground(profile)
       }
       return { ...base, ...this.launchEnv() }
@@ -322,7 +338,8 @@ export class ClaudeProfileRouter {
   }
 
   preparation(): ClaudeRuntimeAuthPreparation {
-    return claudeHostLaunchPreparation(this, this.routedProfile())
+    const preparation = claudeHostLaunchPreparation(this, this.routedProfile())
+    return withClaudeApiKeyUsagePolicy(this, preparation)
   }
 
   /** Compare pre-routing terminals against the selection; null means no account is selected. */
@@ -336,7 +353,7 @@ export class ClaudeProfileRouter {
 
   /** Read usage from the same login the account would launch with. */
   accountUsagePreparation(accountId: string): ClaudeRuntimeAuthPreparation {
-    return claudeAccountUsagePreparation(this, accountId)
+    return withClaudeApiKeyUsagePolicy(this, claudeAccountUsagePreparation(this, accountId))
   }
 
   async accountSelectionHomes(launchEnv: NodeJS.ProcessEnv = process.env): Promise<string[]> {

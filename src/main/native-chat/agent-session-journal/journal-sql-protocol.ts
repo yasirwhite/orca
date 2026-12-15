@@ -72,4 +72,6 @@ type JournalSqlTimedResponse = (
 export type JournalSqlResponse =
   | { type: 'ready'; readOnly: boolean }
   | { type: 'done'; id: number }
+  | { type: 'writer-diagnostic'; category: 'phase'; phase: string; durationMs: number }
+  | { type: 'writer-diagnostic'; category: 'command'; commandType: string; operation: string; stepKinds: string; batchIndex: number; durationMs: number }
   | JournalSqlTimedResponse

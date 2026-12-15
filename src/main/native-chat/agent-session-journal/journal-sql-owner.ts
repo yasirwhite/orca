@@ -1,4 +1,6 @@
+/* eslint-disable max-lines -- Writer diagnostics are handled at the worker ownership boundary. */
 import type { Worker } from 'node:worker_threads'
+import { recordJournalWriterDiagnostic } from './journal-sql-writer-diagnostic'
 import type {
   JournalSqlRequest,
   JournalSqlResponse,
@@ -297,6 +299,14 @@ export class JournalSqlOwner {
     ready: PromiseWithResolvers<boolean>,
     response: JournalSqlResponse
   ): void {
+    if (response.type === 'writer-diagnostic') {
+      try {
+        recordJournalWriterDiagnostic(response)
+      } catch {
+        // A diagnostic must never interfere with journal requests.
+      }
+      return
+    }
     if (response.type === 'ready') {
       this.hasOpened = true
       if (this.activeWorker?.worker === worker) {

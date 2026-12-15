@@ -75,6 +75,28 @@ async function routedProxies(
 
 const orcaProxy = { networkProxySettings: { httpProxyUrl: 'http://127.0.0.1:8080' } }
 
+it('identifies a saved API key without polling subscription usage', async () => {
+  const fetch = vi.fn(async () => Response.json({ five_hour: { utilization: 12 } }))
+  setMainHttpClient({ fetch, fetchThroughProxy: fetch, proxySession: () => null })
+  const readingAccount = { accountId: 'saved-key', runtime: 'host', wslDistro: null } as const
+  const usage = await fetchActiveClaudeRateLimits({
+    authPreparation: {
+      configDir,
+      envPatch: {},
+      provenance: 'profile:saved-key',
+      apiKeyAccount: true,
+      readingAccount
+    }
+  })
+  expect(usage).toMatchObject({
+    status: 'unavailable',
+    session: null,
+    weekly: null,
+    usageMetadata: { apiKeyBilling: true, attemptedAccount: readingAccount, attemptedSources: [] }
+  })
+  expect(fetch).not.toHaveBeenCalled()
+})
+
 it("routes the usage request through the proxy in the account's settings.json", async () => {
   expect(await routedProxies()).toEqual([
     { httpProxyUrl: 'http://127.0.0.1:7890', httpProxyBypassRules: 'localhost;.internal' }

@@ -2,6 +2,11 @@ import type { HandlerGroup } from '../dispatch/handler-group-manifest'
 
 export const AGENT_HANDLER_GROUPS: readonly HandlerGroup[] = [
   {
+    name: 'chat-notifications',
+    keys: ['chat notifications'],
+    load: async () => (await import('./chat-notifications.js')).CHAT_NOTIFICATION_HANDLERS
+  },
+  {
     name: 'agent-hooks',
     keys: ['agent hooks prepare-codex', 'agent hooks status', 'agent hooks off', 'agent hooks on'],
     load: async () => (await import('./agent-hooks.js')).AGENT_HOOK_HANDLERS
@@ -33,7 +38,7 @@ export const AGENT_HANDLER_GROUPS: readonly HandlerGroup[] = [
   },
   {
     name: 'chat',
-    keys: ['chat rename'],
+    keys: ['chat rename', 'chat close'],
     load: async () => (await import('./chat.js')).CHAT_HANDLERS
   }
 ]
