@@ -33,7 +33,7 @@ jobs:
             exit 0
           fi
           upstream=$(git rev-parse FETCH_HEAD)
-          git switch -C automation/orca-upstream-sync
+          git switch -C orca-upstream-sync
           if ! git merge --no-edit FETCH_HEAD; then
             git merge --abort || true
             title='Orca upstream sync needs conflict resolution'
@@ -43,8 +43,6 @@ jobs:
             fi
             exit 1
           fi
-          git push --force-with-lease origin HEAD:refs/heads/automation/orca-upstream-sync
-          existing=$(gh pr list --repo "$GITHUB_REPOSITORY" --base custom-orca --head automation/orca-upstream-sync --state open --json number --jq '.[0].number // empty')
-          if [ -z "$existing" ]; then
-            gh pr create --repo "$GITHUB_REPOSITORY" --base custom-orca --head automation/orca-upstream-sync --title 'Sync upstream Orca' --body "Merge upstream Orca $upstream into the custom branch. Review and test the custom features before merging. Workflow run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          fi
+          # A normal fast-forward push fails if another writer advanced custom-orca.
+          # Never force-push or build; a later run retries a concurrent update.
+          git push origin HEAD:refs/heads/custom-orca
