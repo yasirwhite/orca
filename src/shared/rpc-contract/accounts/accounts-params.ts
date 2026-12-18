@@ -16,6 +16,18 @@ export const MountedAccountRemoveParams = lazyZodSchema(() =>
   z.object({ folder: z.string().min(1).max(64) })
 )
 
+export const MountedAccountMoveParams = lazyZodSchema(() =>
+  z.object({
+    sessionId: z.uuid(),
+    folder: z.string().min(1).max(64),
+    force: z.boolean().default(false)
+  })
+)
+
+export const MountedAccountWatchStatusParams = lazyZodSchema(() =>
+  z.object({ after: z.number().int().nonnegative().default(0) })
+)
+
 export const ManagedDataAccountProviderParams = lazyZodSchema(() =>
   z.object({
     provider: z.enum(['opencode', 'devin'])

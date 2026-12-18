@@ -153,6 +153,28 @@ export function journalClaudeResult(
   const authFailure = claudeResultOutcome(message) === 'success' ? null : authRetry
   const terminalFailure =
     notice || usageLimit || (authFailure && !authFailure.shown ? authFailure.row : null)
+  const kind = claudeProviderFrameKind(message)
+  const terminalShown = terminalFailure !== null && endedTurnIdentity !== null
+  const knownResult = isSettledClaudeResultKind(kind)
+  const appendResult = () =>
+    providerFallback.append(
+      kind,
+      message,
+      usageLimit ?? failure?.display,
+      undefined,
+      { reportsFailure: failure !== null },
+      settlesTurn
+        ? () => ({ turnScope: endedTurnScope })
+        : corrections.stampFor(claudeFrameParentRef(message)),
+      // Stopped, a known result kind needs no row; an unknown one keeps its plain disclosure.
+      stopCheck && failure
+        ? {
+            check: stopCheck,
+            ...(terminalShown ? { ran: null } : {}),
+            stopped: knownResult ? null : { options: { reportsFailure: false } }
+          }
+        : undefined
+    )
   if (command && commandResult?.row && !terminalFailure) {
     const identity =
       commandResult.end.outcome === 'success' && command.compacted
@@ -180,10 +202,16 @@ export function journalClaudeResult(
   if (terminalFailure && endedTurnIdentity) {
     writeClaudeTerminalFailure(sink, endedTurnIdentity, terminalFailure, stopCheck)
   }
+  const failureBeforeEnd =
+    settlesTurn && endedTurnIdentity !== null && failure !== null && !terminalShown
   if (settlesTurn) {
     turn.suppressReopenOnFailure(message.is_error === true || authFailure !== null)
     corrections.abandon()
     streamedText.finish({ completedAt: observedAt })
+    // Completion readers need the root failure in the journal when the turn ends.
+    if (failureBeforeEnd && !assistantFailures.resultAlreadyShown(message)) {
+      appendResult()
+    }
     const end = claudeTurnEndForResult(message, observedAt)
     context.settle(
       message,
@@ -208,9 +236,7 @@ export function journalClaudeResult(
   if (goal) {
     journalClaudeGoal(sink, goal, turnId, observedAt, endedTurnScope)
   }
-  const kind = claudeProviderFrameKind(message)
-  const terminalShown = terminalFailure !== null && endedTurnIdentity !== null
-  if (terminalShown && (!stopCheck || isSettledClaudeResultKind(kind))) {
+  if (failureBeforeEnd || (terminalShown && (!stopCheck || knownResult))) {
     return
   }
   const alreadyShown = assistantFailures.resultAlreadyShown(message)
@@ -226,24 +252,7 @@ export function journalClaudeResult(
   ) {
     return
   }
-  if ((failure || !isSettledClaudeResultKind(kind)) && !alreadyShown) {
-    providerFallback.append(
-      kind,
-      message,
-      usageLimit ?? failure?.display,
-      undefined,
-      { reportsFailure: failure !== null },
-      settlesTurn
-        ? () => ({ turnScope: endedTurnScope })
-        : corrections.stampFor(claudeFrameParentRef(message)),
-      // Stopped, a known result kind needs no row; an unknown one keeps its plain disclosure.
-      stopCheck && failure
-        ? {
-            check: stopCheck,
-            ...(terminalShown ? { ran: null } : {}),
-            stopped: isSettledClaudeResultKind(kind) ? null : { options: { reportsFailure: false } }
-          }
-        : undefined
-    )
+  if ((failure || !knownResult) && !alreadyShown) {
+    appendResult()
   }
 }

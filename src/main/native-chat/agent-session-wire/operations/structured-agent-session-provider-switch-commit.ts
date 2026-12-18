@@ -4,7 +4,10 @@ import { agentJournalSubmissionKey } from '../../../../shared/agent-session/jour
 import type { AgentJournalMessageItem } from '../../../../shared/agent-session/journal/agent-session-journal-types'
 import type { AgentSessionRecord } from '../../../../shared/agent-session/lifecycle/agent-session-record'
 import { agentSessionLeaseOwnerVerdict } from '../../../../shared/agent-session/lifecycle/leases/agent-session-lease-adjudication'
-import type { AgentSessionAccountHome } from '../../../../shared/agent-session/lifecycle/accounts/agent-session-account-home'
+import {
+  agentSessionAccountHomesEqual,
+  type AgentSessionAccountHome
+} from '../../../../shared/agent-session/lifecycle/accounts/agent-session-account-home'
 import type { StructuredAgentId } from '../../../../shared/agent-session/lifecycle/provider-handles/agent-session-provider-handle'
 import type { AgentChildWorkView } from '../../../../shared/agent-status/child-work/agent-status-child-work-view'
 import { attachParamsForRecord } from '../host/structured-agent-session-conversation-open'
@@ -164,6 +167,7 @@ export async function commitProviderSwitchOnRecord(
     clientMessageId?: string
     typedBy?: AgentJournalMessageItem['typedBy']
     source?: ProviderSwitchSource
+    keepNativeContext?: true
   }
 ): Promise<AgentSessionRecord> {
   // An earlier switch's divider lands first, so a new switch never replaces one still owed.
@@ -176,14 +180,12 @@ export async function commitProviderSwitchOnRecord(
   const previousHandoff = switchRecord.isProviderHandoffBoundaryIntact(record)
     ? record.providerHandoff
     : undefined
-  const restorePrevious = switchRecord.canRestorePreviousProviderHandleChain(
-    record,
-    target.provider,
-    target.accountHome
-  )
+  const restorePrevious =
+    !target.keepNativeContext &&
+    switchRecord.canRestorePreviousProviderHandleChain(record, target.provider, target.accountHome)
   const switchBoundaryOperationId = `switch:${now}:${target.provider}`
   const handoff =
-    hasHistory && !restorePrevious
+    hasHistory && !restorePrevious && !target.keepNativeContext
       ? buildProviderSwitchHandoff({
           record,
           previousHandoff,
@@ -203,7 +205,7 @@ export async function commitProviderSwitchOnRecord(
       options: target.options,
       permissionMode: target.permissionMode,
       handoff,
-      ...(hasHistory
+      ...(hasHistory && record.provider !== target.provider
         ? {
             divider: {
               fromAgent: record.provider,
@@ -213,6 +215,7 @@ export async function commitProviderSwitchOnRecord(
           }
         : {}),
       ...(restorePrevious ? { restorePrevious: true } : { switchBoundaryOperationId }),
+      ...(target.keepNativeContext ? { keepNativeContext: true } : {}),
       now
     }
   })
@@ -228,7 +231,7 @@ export async function commitProviderSwitchOnRecord(
     })
   }
   let journalChanged = await writeOwedProviderSwitchDivider(session.journal, updated)
-  if (providerChanged) {
+  if (providerChanged || !agentSessionAccountHomesEqual(record.accountHome, target.accountHome)) {
     const pauses = await session.journal.queuedMessages.pauses()
     if (
       pauses.length > 0 &&
@@ -242,7 +245,7 @@ export async function commitProviderSwitchOnRecord(
     context.publish(sessionId, session.journal)
   }
   context.publishWorkChanged(sessionId)
-  if (context.deps.onProviderSwitched) {
+  if (providerChanged && context.deps.onProviderSwitched) {
     try {
       const submitted =
         target.typedBy === undefined && target.clientMessageId

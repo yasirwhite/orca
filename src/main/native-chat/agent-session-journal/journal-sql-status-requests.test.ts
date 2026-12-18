@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest'
 import Database from '../../sqlite/sync-database'
+import { agentSessionFailureFact } from '../../../shared/agent-session/failures/agent-session-failure'
+import { agentSessionFailureWords } from '../../../shared/agent-session/failures/agent-session-failure-words'
 import type {
   AgentJournalItemBody,
   AgentJournalRenderItem
@@ -10,9 +12,12 @@ import { JOURNAL_DOMAIN_SCHEMA_001 } from './database/journal-domain-schema-001'
 import { journalItemStatusMetadata } from './journal-item-status-metadata'
 import { JournalSqlScope } from './journal-sql-scope'
 import { JournalSqlStatusContext } from './journal-sql-status-context'
-import { readJournalSqlRequestStatus } from './journal-sql-status-requests'
+import {
+  readJournalSqlRequestStatus,
+  readJournalSqlTurnFailure
+} from './journal-sql-status-requests'
 
-function statusAfter(...texts: string[]) {
+function statusAfter(rows: AgentJournalItemBody[], outcome: 'success' | 'failure' = 'success') {
   const db = new Database(':memory:')
   try {
     db.exec(JOURNAL_DOMAIN_SCHEMA_001)
@@ -22,12 +27,8 @@ function statusAfter(...texts: string[]) {
       turn_id, turn_item_id, wire_version, payload_json
     ) VALUES('chat','epoch',?,?,1,?,0,1,1,?,?,?,?,?,?,?,'root',?,?)`)
     const bodies: AgentJournalItemBody[] = [
-      { kind: 'turn', turnId: 'root', state: 'completed', outcome: 'success', userItemId: 'ask' },
-      ...texts.map((text): AgentJournalItemBody => ({
-        kind: 'message',
-        role: 'assistant',
-        blocks: [{ type: 'text', text }]
-      }))
+      { kind: 'turn', turnId: 'root', state: 'completed', outcome, userItemId: 'ask' },
+      ...rows
     ]
     bodies.forEach((body, index) => {
       const sequence = index + 1
@@ -56,9 +57,12 @@ function statusAfter(...texts: string[]) {
     })
     db.prepare(`INSERT INTO journal_chat_state(session_id,workspace_id,epoch,last_sequence,highest_fence)
       VALUES('chat','workspace','epoch',?,1)`).run(bodies.length)
-    return readJournalSqlRequestStatus(
-      new JournalSqlStatusContext(new JournalSqlScope(db, 'chat', 'epoch'))
-    )
+    const context = new JournalSqlStatusContext(new JournalSqlScope(db, 'chat', 'epoch'))
+    const status = readJournalSqlRequestStatus(context)
+    return {
+      ...status,
+      failure: readJournalSqlTurnFailure(context, 0, status.latestRequest, status.latestTurnItemId)
+    }
   } finally {
     db.close()
   }
@@ -67,7 +71,43 @@ function statusAfter(...texts: string[]) {
 const MARKER = '::browser-complete{title="Checked the browser settings"}'
 
 it('previews the reply before a Codex browser completion marker', () => {
-  expect(statusAfter('All set.', MARKER).lastAssistantMessage).toBe('All set.')
+  const rows = ['All set.', MARKER].map((text): AgentJournalItemBody => ({
+    kind: 'message',
+    role: 'assistant',
+    blocks: [{ type: 'text', text }]
+  }))
+  expect(statusAfter(rows).lastAssistantMessage).toBe('All set.')
+})
+
+it('projects typed quota and visible provider result failures from the settled turn', () => {
+  const quota = agentSessionFailureFact('usageLimitReached', {
+    usageLimit: { resetsAt: 1_800_000_000_000 }
+  })
+  const result: AgentJournalItemBody = {
+    kind: 'status',
+    tone: 'error',
+    text: 'Credit balance is too low.',
+    providerFrame: {
+      provider: 'claude',
+      kind: 'message:result:success',
+      payload: {
+        head: 'Unrelated frame payload',
+        byteLength: 23,
+        digest: 'b'.repeat(64),
+        truncated: false
+      }
+    }
+  }
+  const status: AgentJournalItemBody = {
+    kind: 'status',
+    tone: 'error',
+    ...agentSessionFailureWords(quota, { provider: 'claude', agentName: 'Claude', surface: 'row' })
+  }
+  expect(statusAfter([status, result], 'failure').failure).toEqual(quota)
+  expect(statusAfter([result], 'failure').failure).toEqual({
+    kind: 'providerResponseFailed',
+    detail: { audience: 'person', text: result.text }
+  })
 })
 
 it('treats multi-block quiet markers as quiet and keeps quietAnswer across a newer outside user row', () => {

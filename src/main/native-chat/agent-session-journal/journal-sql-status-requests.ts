@@ -16,12 +16,16 @@ import {
 } from '../../../shared/agent-status/contracts/agent-status-field-normalization'
 import { stripQuietBotMarker } from '../../../shared/bot-quiet-result'
 import {
+  agentSessionFailureFact,
+  providerDiagnostic,
   readAgentSessionFailureFact,
   type AgentSessionFailureFact
 } from '../../../shared/agent-session/failures/agent-session-failure'
 import { agentJournalSubmissionKey } from '../../../shared/agent-session/journal/agent-session-journal-item-key'
+import { isRootAgentJournalItem } from '../../../shared/agent-session/journal/agent-session-journal-producer'
 import { codexBrowserCompletionTitle } from '../../../shared/agent-session/journal/codex-browser-completion'
 import { antigravityUserDisplayText } from '../../../shared/agent-session/view/messages/antigravity-orca-context-prefix'
+import { redactString } from '../../../shared/observability/redactor'
 import type { JournalSqlStatusContext } from './journal-sql-status-context'
 import { compareJournalStatusPositions, type JournalStatusItem } from './journal-status-items'
 import { resolveQuietSqlAssistant } from './journal-sql-quiet-answer'
@@ -30,6 +34,7 @@ export type JournalRequestStatus = {
   hasRequest: boolean
   latestPrompt: string
   latestRequest: StructuredAgentSessionLatestRequest | null
+  latestTurnItemId?: string
   lastAssistantMessage?: string
   /** The newest answer is a bot's quiet marker. */
   quietAnswer?: true
@@ -188,17 +193,18 @@ export function readJournalSqlRequestStatus(
     hasRequest: true,
     latestPrompt: normalizePromptField(prompt ? latestStructuredAgentSessionPrompt([prompt]) : ''),
     latestRequest,
+    ...(latestTurnOrdinal ? { latestTurnItemId: latestTurnOrdinal.itemId } : {}),
     ...(lastAssistantMessage ? { lastAssistantMessage } : {}),
     ...(resolved.quietAnswer ? { quietAnswer: true as const } : {})
   }
 }
 
-/** Why the settled latest request failed: a refused send's rejection, else the newest failure status
- *  since the last person message; a retry in progress is not why the turn ended. */
+/** The failure attached to the settled request, excluding ongoing retry statuses. */
 export function readJournalSqlTurnFailure(
   state: JournalSqlStatusContext,
   floor: number,
-  latestRequest: StructuredAgentSessionLatestRequest | null
+  latestRequest: StructuredAgentSessionLatestRequest | null,
+  latestTurnItemId?: string
 ): AgentSessionFailureFact | undefined {
   if (latestRequest?.kind === 'refused-send') {
     const submission = state
@@ -209,6 +215,38 @@ export function readJournalSqlTurnFailure(
           agentJournalSubmissionKey(entry.clientMessageId) === latestRequest.id
       )
     return readAgentSessionFailureFact(submission?.rejection)
+  }
+  if (latestTurnItemId) {
+    let failure: AgentSessionFailureFact | undefined
+    for (const { item } of state.select({
+      kind: 'scoped-statuses',
+      turnItemId: latestTurnItemId,
+      floor
+    })) {
+      const displayed = state.displayed(item.itemId)
+      const body = displayed?.body
+      if (!displayed || body?.kind !== 'status' || !isRootAgentJournalItem(displayed)) {
+        continue
+      }
+      const fact = readAgentSessionFailureFact(body.failure)
+      if (fact?.kind === 'usageLimitReached' || fact?.kind === 'notSignedIn') {
+        return fact
+      }
+      if (fact && fact.kind !== 'providerRetrying') {
+        failure = fact
+      } else if (
+        body.tone === 'error' &&
+        body.providerFrame?.provider === 'claude' &&
+        (body.providerFrame.kind === 'message:result' ||
+          body.providerFrame.kind.startsWith('message:result:'))
+      ) {
+        const detail = providerDiagnostic(redactString(body.text), 'person')
+        if (detail) {
+          failure = agentSessionFailureFact('providerResponseFailed', { detail })
+        }
+      }
+    }
+    return failure
   }
   for (const { item } of newestCandidates(
     state.select({ kind: 'users', floor }),

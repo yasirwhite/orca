@@ -25,6 +25,18 @@ export const ACCOUNT_COMMAND_SPECS: CommandSpec[] = [
     notes: ['Leaves the mounted login in place.']
   },
   {
+    path: ['account', 'mount-move'],
+    summary: 'Move a chat to another mounted account and send a continuation',
+    usage: 'orca account mount-move --session-id <id> --folder <name> [--force] [--json]',
+    allowedFlags: [...LOCAL_COMMAND_FLAGS, 'session-id', 'folder', 'force']
+  },
+  {
+    path: ['account', 'watch-status'],
+    summary: 'Read mounted account failures and chat assignments on this host',
+    usage: 'orca account watch-status [--after <sequence>] [--json]',
+    allowedFlags: [...LOCAL_COMMAND_FLAGS, 'after']
+  },
+  {
     path: ['account', 'add'],
     summary: 'Add a managed agent account by signing in on this Orca host',
     usage:

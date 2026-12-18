@@ -16,6 +16,8 @@ export type InstalledRuntime = {
   drainPendingWrites?: () => Promise<void>
   /** Stop admissions and timers synchronously; join accepted work before closing its sinks. */
   stopBackgroundWork?: () => void | Promise<void>
+  /** Keep observing account failures until provider tails and status publications have drained. */
+  stopMountedAccountWatch?: () => Promise<void>
 }
 
 /** Latch the resume-marker trigger: the startup-ordering ratchet requires the quit call without arguments. */
@@ -37,38 +39,41 @@ export async function tearDownRuntime(
   // Start durable quit write before any await; process exit fallback still covers abrupt termination.
   const endWrite = recordAgentSessionRuntimeEndAsync(trigger)
   try {
-    // Stop delivery before recovery can wake queued sends and start children teardown would kill.
-    const backgroundWork = installed.stopBackgroundWork?.()
-    installed.host.stopDelivery()
-    await backgroundWork
-    // Drain an in-flight recovery before stopping children; recovery may still
-    // be writing lifecycle rows or acquiring a replacement child.
-    await installed.waitForRecovery()
     const failures: unknown[] = []
-    // Evict host sessions first so child stop, tail drain, settlement and lease release run with their sinks.
-    // closeAll backs up unindexed/refused children; drain their late exit callbacks before closing the database.
     try {
-      await installed.host.flushAllStreamedEvents({ trigger })
-    } catch (error) {
-      failures.push(error)
-    }
-    try {
-      // Backstop for children eviction never took: unindexed acquisitions and refused evictions.
-      await installed.adapter.closeAll()
-    } catch (error) {
-      failures.push(error)
-    }
-    // A backstop close can still deliver a final exit callback.
-    try {
+      // Stop delivery before recovery can wake queued sends and start children teardown would kill.
+      const backgroundWork = installed.stopBackgroundWork?.()
+      installed.host.stopDelivery()
+      await backgroundWork
+      // Drain an in-flight recovery before stopping children; recovery may still
+      // be writing lifecycle rows or acquiring a replacement child.
       await installed.waitForRecovery()
-    } catch (error) {
-      failures.push(error)
+      // Evict host sessions first so child stop, tail drain, settlement and lease release run with their sinks.
+      try {
+        await installed.host.flushAllStreamedEvents({ trigger })
+      } catch (error) {
+        failures.push(error)
+      }
+      try {
+        // Backstop for children eviction never took: unindexed acquisitions and refused evictions.
+        await installed.adapter.closeAll()
+      } catch (error) {
+        failures.push(error)
+      }
+      // A backstop close can still deliver a final exit callback.
+      try {
+        await installed.waitForRecovery()
+      } catch (error) {
+        failures.push(error)
+      }
+      await installed.host.drainStatusWrites()
+      await drainPendingWritesWithinDeadline(
+        installed,
+        options?.pendingWritesTimeoutMs ?? SETTLE_PENDING_WRITES_TIMEOUT_MS
+      )
+    } finally {
+      await installed.stopMountedAccountWatch?.()
     }
-    await installed.host.drainStatusWrites()
-    await drainPendingWritesWithinDeadline(
-      installed,
-      options?.pendingWritesTimeoutMs ?? SETTLE_PENDING_WRITES_TIMEOUT_MS
-    )
     if (failures.length === 0) {
       // Close only after all sinks drain and conversations settle.
       await installed.journalDatabase.close()

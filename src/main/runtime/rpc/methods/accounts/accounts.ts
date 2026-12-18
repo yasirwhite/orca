@@ -278,6 +278,8 @@ const ACCOUNT_SERVICE_FREE_METHODS: ReadonlySet<string> = new Set([
   'accounts.mount',
   'accounts.mountList',
   'accounts.mountRemove',
+  'accounts.mountMove',
+  'accounts.mountWatchStatus',
   'accounts.setHostLaunchEnv',
   'accounts.unsubscribe'
 ])

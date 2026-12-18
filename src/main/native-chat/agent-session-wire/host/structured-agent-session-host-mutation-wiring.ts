@@ -6,6 +6,7 @@ import {
   changeStructuredAgentSessionThreadGoal
 } from '../operations/structured-agent-session-host-mutations'
 import { setStructuredAgentSessionTargetSelection } from '../operations/structured-agent-session-target-selection'
+import { moveStructuredSessionMountedAccount } from '../operations/structured-agent-session-mounted-move'
 
 import type { StructuredAgentSessionMutationContext } from '../operations/structured-agent-session-mutation-context'
 import type { RemovedStatusSession } from '../observations/structured-agent-session-status-feed-deps'
@@ -158,6 +159,8 @@ export function structuredAgentSessionMutationDelegates(
       caller: StructuredAgentSessionCaller,
       params: Parameters<typeof setStructuredAgentSessionTargetSelection>[2]
     ) => setStructuredAgentSessionTargetSelection(context(), caller, params),
+    moveMountedAccount: (input: Parameters<typeof moveStructuredSessionMountedAccount>[1]) =>
+      moveStructuredSessionMountedAccount(context(), input),
     applyLaunchOptionsBatch: (
       sessionIds: readonly string[],
       input: Parameters<typeof applyStructuredAgentSessionLaunchOptionsBatch>[2]

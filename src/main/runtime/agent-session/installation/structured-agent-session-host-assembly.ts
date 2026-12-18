@@ -40,6 +40,7 @@ import type { CatalogOwner } from '../model-catalog/structured-agent-model-catal
 import type { StructuredAgentSessionRuntimeDeps } from './structured-agent-session-runtime-contract'
 import type { AgentSessionRecord } from '../../../../shared/agent-session/lifecycle/agent-session-record'
 import { observePRWatchCommittedRows } from '../lifecycle/pr-watch-runtime'
+import { installMountedAccountWatch } from '../accounts/mounted-account-watch'
 
 export async function installOnJournal(
   deps: StructuredAgentSessionRuntimeDeps,
@@ -199,7 +200,9 @@ export async function installOnJournal(
   let stopChatFileSweep: (() => void) | undefined
   let stopCommands: (() => void) | undefined
   let detachCatalog: (() => void) | undefined
+  let stopMountedAccountWatch: (() => Promise<void>) | undefined
   try {
+    stopMountedAccountWatch = installMountedAccountWatch(host, store, deps.logger)
     turnAttention = deps.createTurnAttention?.()
     if (turnAttention) {
       const installed = host
@@ -254,6 +257,7 @@ export async function installOnJournal(
     detachCatalog?.()
     stopCommands?.()
     stopChatFileSweep?.()
+    await stopMountedAccountWatch?.()
     await providerNaming.stop()
     throw error
   }
@@ -275,6 +279,7 @@ export async function installOnJournal(
       stopCommands?.()
       stopChatFileSweep?.()
       return namingStopped
-    }
+    },
+    stopMountedAccountWatch
   }
 }

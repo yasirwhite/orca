@@ -430,12 +430,15 @@ describe('tearDownRuntime pending write drain', () => {
       adapter,
       logger: logging.logger
     })
+    installed.stopMountedAccountWatch = vi.fn(async () => {
+      expect(persistCalls).toEqual(['claude-async'])
+      await journalDatabase.loadRecords()
+    })
     await tearDownRuntime(installed, 'quit')
     openDatabases.delete(journalDatabase)
 
-    expect(logging.scopes()).not.toContain('claude-close-resume-point')
     expect(logging.entries).toEqual([])
-    expect(persistCalls).toEqual(['claude-async'])
+    expect(installed.stopMountedAccountWatch).toHaveBeenCalledOnce()
 
     const reopened = await openRealStore(root, 'observe')
     const head = agentSessionProviderHandleChainHead(

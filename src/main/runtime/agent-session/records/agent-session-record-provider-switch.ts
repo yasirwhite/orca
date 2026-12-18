@@ -29,6 +29,8 @@ export type AgentSessionProviderSwitchCommit = {
   restorePrevious?: boolean
   /** Operation ID for the fresh provider context boundary minted on a non-restore switch. */
   switchBoundaryOperationId?: string
+  /** The same provider will resume its native transcript in the new account home. */
+  keepNativeContext?: true
   now: number
 }
 
@@ -99,6 +101,24 @@ export function commitAgentSessionProviderSwitch(
   const cleanOptions =
     commit.options && Object.keys(commit.options).length > 0 ? { ...commit.options } : undefined
   const nextFence = nextAgentSessionFence(record.lease)
+  if (commit.keepNativeContext && record.provider === commit.provider) {
+    return {
+      ...kept,
+      accountHome: commit.accountHome,
+      lease: { ...record.lease, runtimeFence: nextFence },
+      providerSwitchedAtFence: nextFence,
+      ...(record.providerContextBoundary
+        ? { providerContextBoundary: record.providerContextBoundary }
+        : {}),
+      ...(record.providerHandoff ? { providerHandoff: record.providerHandoff } : {}),
+      ...(record.providerConversationTitle
+        ? { providerConversationTitle: record.providerConversationTitle }
+        : {}),
+      ...(cleanOptions ? { options: cleanOptions } : {}),
+      ...(commit.permissionMode ? { permissionMode: commit.permissionMode } : {}),
+      updatedAt: commit.now
+    }
+  }
   const nextLease = { ...record.lease, runtimeFence: nextFence, provenHandleLinkId: null }
   const divider = commit.divider ? { providerSwitchDivider: commit.divider } : {}
   if (

@@ -48,7 +48,9 @@ export const HANDLER_GROUPS: readonly HandlerGroup[] = [
       'account rm',
       'account mount',
       'account mount-list',
-      'account mount-remove'
+      'account mount-remove',
+      'account mount-move',
+      'account watch-status'
     ],
     load: async () => (await import('../accounts/account.js')).ACCOUNT_HANDLERS
   },

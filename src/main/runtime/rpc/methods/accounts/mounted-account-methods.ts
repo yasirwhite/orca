@@ -1,6 +1,7 @@
 import {
   MountedAccountRegisterParams,
-  MountedAccountRemoveParams
+  MountedAccountRemoveParams,
+  MountedAccountWatchStatusParams
 } from '../../../../../shared/rpc-contract/accounts/accounts-params'
 import {
   listMountedAccounts,
@@ -8,6 +9,8 @@ import {
   removeMountedAccount
 } from '../../../../agent-session/accounts/mounted-accounts'
 import { defineMethod, notShared, type RpcContext } from '../../core'
+import { mountedAccountWatchStatus } from '../../../agent-session/accounts/mounted-account-watch'
+import { MOUNTED_ACCOUNT_MOVE_METHOD } from './mounted-account-move-method'
 
 function requireLocal(clientKind: RpcContext['clientKind']): void {
   if (clientKind !== undefined) {
@@ -42,6 +45,16 @@ export const MOUNTED_ACCOUNT_METHODS = [
       requireLocal(clientKind)
       await removeMountedAccount(folder)
       return { removed: folder }
+    }
+  }),
+  MOUNTED_ACCOUNT_MOVE_METHOD,
+  defineMethod({
+    name: 'accounts.mountWatchStatus',
+    ...notShared('accounts-admin'),
+    params: MountedAccountWatchStatusParams,
+    handler: async ({ after }, { runtime, clientKind }) => {
+      requireLocal(clientKind)
+      return mountedAccountWatchStatus(await runtime.openAgentSessionRecordStore(), after)
     }
   })
 ]

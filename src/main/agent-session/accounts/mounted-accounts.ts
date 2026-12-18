@@ -6,9 +6,7 @@ import {
   readFile,
   readlink,
   readdir,
-  realpath,
   rm,
-  statfs,
   symlink,
   writeFile
 } from 'node:fs/promises'
@@ -17,6 +15,7 @@ import { homedir } from 'node:os'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { MOUNTED_ACCOUNT_KINDS } from '../../../shared/rpc-contract/accounts/accounts-params'
 import { prepareMountedClaudeProfile } from './mounted-claude-profile'
+import { credentialPath, directory, requireMount } from './mounted-login-files'
 
 export type MountedAccountKind = (typeof MOUNTED_ACCOUNT_KINDS)[number]
 type Provider = 'claude' | 'codex'
@@ -32,7 +31,6 @@ export type MountedAccount = {
 
 const validId = /^[a-z0-9][a-z0-9-]{0,63}$/
 const validHome = /^home(?:-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})?$/
-const fuseMagic = 0x65735546
 const pendingBySlot = new Map<string, Promise<unknown>>()
 
 function registry(): Registry | null {
@@ -99,12 +97,6 @@ async function statIfPresent(path: string): Promise<Stats | null> {
   }
 }
 
-async function directory(path: string): Promise<void> {
-  if (!(await lstat(path)).isDirectory() || (await realpath(path)) !== path) {
-    throw new Error('Mounted accounts require ordinary directories at their exact paths.')
-  }
-}
-
 async function initialize(config: Registry): Promise<void> {
   await mkdir(config.root, { recursive: true, mode: 0o700 })
   await directory(config.root)
@@ -154,28 +146,6 @@ async function readAccount(
   return account(config, id, kind, leaf)
 }
 
-async function requireMount(config: Registry): Promise<void> {
-  await directory(config.mount)
-  if ((await statfs(config.mount)).type !== fuseMagic) {
-    throw new Error('The shared login filesystem is unavailable.')
-  }
-}
-
-async function credentialPath(entry: MountedAccount): Promise<string> {
-  const filename =
-    entry.kind === 'codex'
-      ? 'auth.json'
-      : entry.kind === 'claude-api-key'
-        ? 'key'
-        : '.credentials.json'
-  await directory(entry.folder)
-  const source = join(entry.folder, filename)
-  if (!(await lstat(source)).isFile()) {
-    throw new Error('The mounted credential path must be a regular file.')
-  }
-  return source
-}
-
 export async function registerMountedAccount(
   id: string,
   kind: MountedAccountKind
@@ -185,7 +155,7 @@ export async function registerMountedAccount(
     throw new Error('Use a valid mounted folder name and account kind.')
   }
   return inAccountSlot(config, id, async (slot) => {
-    await requireMount(config)
+    await requireMount(config.mount)
     const home = `home-${randomUUID()}`
     const entry = account(config, id, kind, home)
     const source = await credentialPath(entry)
@@ -245,13 +215,25 @@ export async function removeMountedAccount(id: string): Promise<void> {
   })
 }
 
-export function isMountedAccountHome(home: string): boolean {
+export function mountedAccountWatchRoot(): string | null {
+  return registry()?.root ?? null
+}
+
+export function mountedAccountIdentityFromHome(
+  home: string
+): { id: string; generation: string } | null {
   const config = registry()
   if (!config) {
-    return false
+    return null
   }
-  const [id, leaf, extra] = relative(config.accounts, resolve(home)).split(sep)
-  return validId.test(id) && validHome.test(leaf) && extra === undefined
+  const [id, generation, extra] = relative(config.accounts, resolve(home)).split(sep)
+  return validId.test(id) && validHome.test(generation) && extra === undefined
+    ? { id, generation }
+    : null
+}
+
+export function isMountedAccountHome(home: string): boolean {
+  return mountedAccountIdentityFromHome(home) !== null
 }
 
 export async function mountedAccountById(id: string, provider: Provider): Promise<MountedAccount> {
@@ -268,7 +250,7 @@ export async function mountedAccountById(id: string, provider: Provider): Promis
       throw new Error(`The requested mounted account uses ${entry.provider}.`)
     }
     await directory(entry.configHome)
-    await requireMount(config)
+    await requireMount(config.mount)
     const source = await credentialPath(entry)
     if (provider === 'codex') {
       const authLink = join(entry.configHome, 'auth.json')
