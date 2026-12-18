@@ -2,6 +2,19 @@
 
 - Run tests and agent-launched apps with `ORCA_BACKGROUND_LAUNCH=1`. Never show, focus or activate windows on the user's desktop; use CDP screenshots of hidden renderers.
 
+# Using Claude Sonnet with Chrome
+
+Keep Orca UI validation on its dedicated background workflow. Selecting Sonnet in an Orca chat does not guarantee Chrome tools. When a browser task needs Claude in Chrome and the chat lacks those tools, run Claude Code on the machine hosting the authorized Chrome profile. Check the connection first in PowerShell.
+
+```powershell
+$task = 'Call only tabs_context_mcp with createIfEmpty false. Report success even with zero tabs or the error only. No tab changes, titles, URLs or IDs.'
+$task | claude --model sonnet --chrome -p --no-session-persistence --max-budget-usd 1.5 --output-format json --permission-mode dontAsk --tools 'TodoWrite' --allowedTools 'mcp__claude-in-chrome__tabs_context_mcp'
+```
+
+An empty tab group is a successful connection. If the tool is missing or disconnected, check the Claude in Chrome extension and `/chrome` in Claude Code. Do not change permissions or switch profiles to work around an error.
+
+For the task, replace `$task` with the authorized steps and cleanup instructions. Rerun the command with only the needed tools in the comma-separated `--allowedTools` value. Prefix **each** tool with `mcp__claude-in-chrome__`. Include `tabs_context_mcp`, and add `tabs_create_mcp`, `tabs_close_mcp`, `navigate`, `read_page`, `find`, `get_page_text`, `computer` or `form_input` as needed. Keep one agent in control. Reuse task tabs and close only your disposable tabs before that session exits, since another session may not see its group. Preserve other tabs, windows and profiles.
+
 # Checks
 
 - Gate: `pnpm check:changed` runs format, lint, typecheck and the tests your change affects. Run it once when done. Never `--no-verify`.
