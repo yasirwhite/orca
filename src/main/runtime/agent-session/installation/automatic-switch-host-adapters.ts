@@ -3,7 +3,11 @@ import { AGY_HOST_SELECTION } from '../../../antigravity/agy-account-selection'
 import { followAgyHostMove } from '../../../providers/accounts/automatic-antigravity-follow'
 import type { OrderedAccountProvider } from '../../../../shared/agent-accounts/provider-account-order'
 import type { AgentSessionRecord } from '../../../../shared/agent-session/lifecycle/agent-session-record'
-import type { AgentSessionAccountHome } from '../../../../shared/agent-session/lifecycle/accounts/agent-session-account-home'
+import {
+  agentSessionAccountHomePath,
+  type AgentSessionAccountHome
+} from '../../../../shared/agent-session/lifecycle/accounts/agent-session-account-home'
+import { isMountedAccountHome } from '../../../agent-session/accounts/mounted-accounts'
 import { withTimeoutResult } from '../../../../shared/concurrency/promise-timeout-fallback'
 import {
   automaticAccountSwitchAfter,
@@ -126,6 +130,13 @@ export function createHostAutomaticSwitchAdapters(
           }
         : {}),
       switch: async (input) => {
+        const cuts = input.cuts.filter((cut) => {
+          const home = agentSessionAccountHomePath(cut.record?.accountHome ?? cut.home)
+          return !home || !isMountedAccountHome(home)
+        })
+        if (cuts.length === 0) {
+          return
+        }
         if (inFlightSwitch) {
           await withTimeoutResult(inFlightSwitch, 15_000)
           return
@@ -149,7 +160,7 @@ export function createHostAutomaticSwitchAdapters(
             import('../lifecycle/structured-session-recovery-options')
           ])
           return await switchAccountAfterLimit(
-            { ...input, provider },
+            { ...input, provider, cuts },
             {
               lane: MANAGED_ACCOUNT_LANES[provider],
               settings: deps.settings,

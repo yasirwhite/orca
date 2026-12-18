@@ -19,6 +19,7 @@ export type CodexPreparedLaunchAccount = {
   home: AgentSessionAccountHome
   route: AgentSessionLaunchedAccountRoute
   accountId?: string
+  mounted?: true
 }
 
 export function classifyPreparedCodexLaunchAccount(

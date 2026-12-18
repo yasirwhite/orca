@@ -50,6 +50,7 @@ import { resolveOpenCodeLoginCommand } from './opencode-account-login-command'
 import { listAgentAccounts, removeAgentAccount, selectAgentAccount } from './account-selection'
 import { readAntigravityAccountsForList } from './antigravity-account-commands'
 import type { AntigravityAccountState } from '../../shared/agent-accounts/antigravity/antigravity-account-types'
+import { MOUNTED_ACCOUNT_HANDLERS } from './mounted-account'
 
 type AccountsListSnapshot = {
   opencode?: ManagedDataAccountsState
@@ -241,6 +242,7 @@ async function assertAccountImportSupported(
 }
 
 export const ACCOUNT_HANDLERS: Record<string, CommandHandler> = {
+  ...MOUNTED_ACCOUNT_HANDLERS,
   'account add': async (ctx) => {
     const agentFlag = ctx.flags.get('agent')
     // A valueless flag is true; never silently default it to a different provider's OAuth flow.

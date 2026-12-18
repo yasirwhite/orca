@@ -17,14 +17,15 @@ import {
 // Every input except the account is read back from the record the store already made durable,
 // not from the call that triggered spawn. A client that attaches twice must land in the same
 // working directory, and a resume must name the thread this session actually proved — never one
-// a caller asks for, which is how a resume becomes a fork wearing a resume's name. The account
-// follows the selection, as Claude chats do.
+// a caller asks for, which is how a resume becomes a fork wearing a resume's name. Mounted accounts
+// stay pinned to the home saved when the chat was created.
 
 import {
   agentSessionAccountHomesEqual,
   requireLegacyAgentSessionAccountHome,
   type AgentSessionAccountHome
 } from '../../../../shared/agent-session/lifecycle/accounts/agent-session-account-home'
+import { isMountedAccountHome } from '../../../agent-session/accounts/mounted-accounts'
 import {
   verifyCodexLaunchAccountBinding,
   type CodexPreparedLaunchAccount
@@ -55,6 +56,32 @@ import {
   nothingExchangedOn,
   type SavedProviderTurnReads
 } from '../../../native-chat/agent-session-journal/journal-provider-turn-saved'
+
+const MOUNTED_CODEX_AUTH_ENV = [
+  'OPENAI_API_KEY',
+  'CODEX_API_KEY',
+  'CODEX_ACCESS_TOKEN',
+  'OPENAI_FEDERATION_RULE_ID',
+  'OPENAI_IDENTITY_TOKEN_FILE',
+  'OPENAI_IDENTITY_TOKEN_SOURCE',
+  'OPENAI_SPIFFE_AUDIENCE',
+  'OPENAI_SPIFFE_ID'
+]
+
+export function codexLaunchAuthSettings(env: Record<string, string>, mounted: boolean) {
+  if (!mounted) {
+    return { args: [], env, envToDelete: [] }
+  }
+  const childEnv = { ...env }
+  for (const key of MOUNTED_CODEX_AUTH_ENV) {
+    delete childEnv[key]
+  }
+  return {
+    args: ['-c', 'cli_auth_credentials_store="file"'],
+    env: childEnv,
+    envToDelete: MOUNTED_CODEX_AUTH_ENV
+  }
+}
 
 export type CodexStructuredLaunchPartDeps = {
   resolveLaunchArgs: () => Promise<string[]> | string[]
@@ -148,7 +175,7 @@ export function withLaunchModel(
   return { ...settings, ...(options.model ? { model: options.model } : {}) }
 }
 
-/** Derive resume identity from the durable record and the account from the selection. */
+/** Derive resume identity and any mounted account pin from the durable record. */
 export function codexStructuredLaunchPart(
   deps: CodexStructuredLaunchPartDeps
 ): StructuredAgentLaunchPartResolver<CodexStructuredLaunch> {
@@ -172,6 +199,13 @@ export function codexStructuredLaunchPart(
     const preparedSelection = await deps.prepareLaunchAccountHome?.(record, launchDirectory)
     const preparedAccount: CodexPreparedLaunchAccount | null =
       preparedSelection && 'home' in preparedSelection ? preparedSelection : null
+    if (
+      (isMountedAccountHome(recordHome.path) || preparedAccount?.mounted) &&
+      (!preparedAccount?.mounted ||
+        !agentSessionAccountHomesEqual(preparedAccount.home, record.accountHome))
+    ) {
+      throw new Error('This Codex chat could not resolve its pinned mounted account.')
+    }
     const selectedHome: AgentSessionAccountHome | null | undefined = preparedAccount
       ? preparedAccount.home
       : preparedSelection && !('home' in preparedSelection)
@@ -197,6 +231,10 @@ export function codexStructuredLaunchPart(
     )
     const codexHome = accountHome.path || environment?.CODEX_HOME || getSystemCodexHomePath()
     const launchAccount = verifyCodexLaunchAccountBinding(preparedAccount, codexHome)
+    const auth = codexLaunchAuthSettings(
+      { ...environment, ...(accountHome.path ? { CODEX_HOME: accountHome.path } : {}) },
+      preparedAccount?.mounted === true
+    )
     // Codex merges a same-named server from Orca into one of its own, so that one runs alone.
     // Its tools may take the daemon's front unless the run is kept on a shared server, which has
     // none; a launch given one runs on its own relayed app-server even with sharing on (opener).
@@ -206,7 +244,7 @@ export function codexStructuredLaunchPart(
     const tools = await deliverHostMcpServers(record.sessionId, 'Codex', offered, async () => [
       ...(await agentOwnMcpServerNames(
         'codex',
-        { ...environment, CODEX_HOME: codexHome, ORCA_CODEX_HOME: undefined },
+        { ...auth.env, CODEX_HOME: codexHome, ORCA_CODEX_HOME: undefined },
         launchDirectory
       )),
       ...codexArgsMcpServerNames(args)
@@ -245,7 +283,13 @@ export function codexStructuredLaunchPart(
         // A token this app's tool relay issued for this run ends with it, so the agent does too.
         ...(tools.appBound ? { appBoundGrants: true as const } : {}),
         // Before the user's args: a later -c table replaces this one, so their hooks.state wins.
-        args: [...prefixArgs, ...codexOrcaHooksOffArgs(codexHome), ...args, 'app-server'],
+        args: [
+          ...prefixArgs,
+          ...codexOrcaHooksOffArgs(codexHome),
+          ...args,
+          ...auth.args,
+          'app-server'
+        ],
         codexHome: accountHome.path,
         launchAccount,
         resumeThreadId,
@@ -271,16 +315,11 @@ export function codexStructuredLaunchPart(
         ...(basis.readOnly && threadConfig ? { readOnly: basis.readOnly } : {}),
         ...(basis.readOnly ? { ephemeral: true as const } : {})
       },
-      env: withNativeChatVisualsEnv(
-        withSessionMcpToolsEnv(
-          { ...environment, ...(accountHome.path ? { CODEX_HOME: accountHome.path } : {}) },
-          tools
-        ),
-        visuals
-      ),
+      env: withNativeChatVisualsEnv(withSessionMcpToolsEnv(auth.env, tools), visuals),
       commandEnv: tools.commandEnv,
       // Clear inherited scratch paths that may belong to another chat.
       inheritedEnvToDelete: [
+        ...auth.envToDelete,
         ...(visuals ? [] : [NATIVE_CHAT_SCRATCH_DIR_ENV]),
         LEGACY_NATIVE_CHAT_VISUALS_DIR_ENV
       ],

@@ -1,11 +1,36 @@
 import { defaultClaudeConfigDir, claudeConfigDirEnvPatch } from './claude-config-dir-pin'
 import type { ClaudeAccountRecipe } from '../../../../shared/agent-session/lifecycle/accounts/agent-session-acquired-account'
+import type { MountedAccount } from '../../../agent-session/accounts/mounted-accounts'
 import type { ClaudeProfileRouter } from '../../../claude-accounts/profiles/routing/claude-profile-router'
-import { applyClaudeEnvPatch } from '../../../claude-accounts/runtime-auth/environment'
+import {
+  applyClaudeEnvPatch,
+  CLAUDE_AUTH_ENV_VARS
+} from '../../../claude-accounts/runtime-auth/environment'
 import { resolveStructuredClaudeAccountHomePath } from '../../../runtime/agent-session/environment/structured-agent-account-home'
 import { CLAUDE_PROFILE_POINTER_ENV } from '../../../../shared/agent-accounts/claude/claude-profile-routing'
 import { ORCAD_WSL_HOST_ENV } from '../../../../shared/remote-runtime/serve-supervisor/orcad-server-launch-env'
 import { isWslGuestProcessAsync } from '../../../wsl/filesystem/wsl-guest-windows-drive-path'
+
+export const MOUNTED_CLAUDE_ENV_TO_DELETE = [
+  ...CLAUDE_AUTH_ENV_VARS,
+  'ANTHROPIC_BASE_URL',
+  'ANTHROPIC_CUSTOM_HEADERS',
+  'ANTHROPIC_PROFILE',
+  'CLAUDE_CODE_USE_BEDROCK',
+  'CLAUDE_CODE_USE_FOUNDRY',
+  'CLAUDE_CODE_USE_VERTEX',
+  'CLAUDE_SECURESTORAGE_CONFIG_DIR'
+]
+
+export function prepareMountedClaudeLaunchAccount(
+  account: MountedAccount,
+  env: Record<string, string>
+): ClaudeAccountRecipe {
+  for (const key of MOUNTED_CLAUDE_ENV_TO_DELETE) {
+    delete env[key]
+  }
+  return { route: 'managed', accountId: account.id, home: account.configHome }
+}
 
 /** A WSL host has no local router; its desktop sends the profile pointer for every account choice. */
 export async function followsDesktopClaudeSelection(

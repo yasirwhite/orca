@@ -2,12 +2,15 @@ import { claudeBotSessionOptions } from './claude-bot-session-options'
 import { withSessionMcpToolsEnv } from '../../../mcp-servers/session-mcp-tools'
 import {
   followsDesktopClaudeSelection,
+  MOUNTED_CLAUDE_ENV_TO_DELETE,
   prepareClaudeLaunchAccount,
+  prepareMountedClaudeLaunchAccount,
   withClaudeLaunchAccountPin
 } from './claude-launch-account'
 import { assertStructuredAgentResolutionCurrent } from '../../../native-chat/agent-launch/structured-agent-command-resolution'
 import { activeProviderContext } from '../../../../shared/agent-session/conversation-context/agent-session-provider-context'
 import { getClaudeProfileRouter } from '../../../claude-accounts/profiles/routing/claude-profile-installed-router'
+import { mountedAccountForHome } from '../../../agent-session/accounts/mounted-accounts'
 import { requireLegacyAgentSessionAccountHome } from '../../../../shared/agent-session/lifecycle/accounts/agent-session-account-home'
 import { keptClaudeAgentAccountHome } from '../../relay/claude-kept-agent-account'
 import { claudeStructuredPermissionOptions } from './claude-structured-permission-options'
@@ -27,7 +30,7 @@ import {
 import { withClaudeArtifactChoice } from './claude-artifact-env'
 import { CLAUDE_DEFAULT_SETTING_SOURCES, claudeDiscoveryOptions } from './claude-discovery-options'
 import { claudeInChromeDefaultArgs } from '../../configuration/claude-in-chrome-default'
-import { claudeConfigDirEnvPatch } from './claude-config-dir-pin'
+import { claudeConfigDirEnvPatch, withClaudeConfigDirEnv } from './claude-config-dir-pin'
 import { claudeOwnServerNames } from '../../../bots/bot-tools-claude'
 import { forgetClaudeNeedsAuth } from '../../configuration/claude-needs-auth-cache'
 import {
@@ -118,9 +121,12 @@ export function claudeStructuredLaunchPart(
 ): StructuredAgentLaunchPartResolver<ClaudeStructuredLaunch> {
   return async (basis, identity) => {
     const { record } = basis
+    const recordedAccountHome = requireLegacyAgentSessionAccountHome(record.accountHome)
+    const mountedAccount = await mountedAccountForHome(recordedAccountHome.path, 'claude')
     const keptAccountHome = keptClaudeAgentAccountHome(record)
-    const accountHome = keptAccountHome ?? requireLegacyAgentSessionAccountHome(record.accountHome)
-    const router = getClaudeProfileRouter()
+    const accountHome = mountedAccount
+      ? recordedAccountHome
+      : (keptAccountHome ?? recordedAccountHome)
     const active = activeProviderContext(record)
     const head = active.head?.handle ?? null
     if (
@@ -142,29 +148,32 @@ export function claudeStructuredLaunchPart(
           )
     const continuesChain = head?.nativeId === providerSessionId
     const cwd = await basis.launchDirectory()
+    const router = mountedAccount ? undefined : getClaudeProfileRouter()
     const envDeps: ClaudeEnvDeps & Pick<ClaudeStructuredLaunchPartDeps, 'resolveAuthPolicy'> = {
       ...(deps.resolveCommand ? { resolveCommand: deps.resolveCommand } : {}),
       resolveEnv: () => basis.launchEnv(),
       resolveInheritedEnv: basis.baseEnvironment,
       refreshEnvironmentAfterMiss: basis.refreshAfterMissingProgram,
       resolveWorkingDirectory: () => cwd,
-      resolveAuthPolicy: deps.resolveAuthPolicy
+      resolveAuthPolicy: mountedAccount ? () => ({ account: 'managed' }) : deps.resolveAuthPolicy
     }
     const sources = await resolveClaudeChildEnvSources(envDeps)
     const followDesktopSelection =
-      !keptAccountHome && (await followsDesktopClaudeSelection(sources.overlay))
+      !mountedAccount && !keptAccountHome && (await followsDesktopClaudeSelection(sources.overlay))
     // Overlap the version probe with remaining launch preparation.
     const probeEnv = await claudeProbeEnvAsync(sources)
     const probeLaunch = {
       command: sources.command,
       prefixArgs: sources.prefixArgs,
       cwd,
-      env: await withClaudeLaunchAccountPin(
-        router,
-        probeEnv,
-        accountHome.path,
-        followDesktopSelection
-      )
+      env: mountedAccount
+        ? withClaudeConfigDirEnv(probeEnv, mountedAccount.configHome)
+        : await withClaudeLaunchAccountPin(
+            router,
+            probeEnv,
+            accountHome.path,
+            followDesktopSelection
+          )
     }
     const launchFlags = resolveClaudeLaunchFlags(
       { ...deps, prepareVisuals: basis.visuals },
@@ -187,6 +196,11 @@ export function claudeStructuredLaunchPart(
       },
       linkedRoot: linked.root
     })
+    if (mountedAccount) {
+      // Only the bound account's settings can supply credentials for this chat.
+      discovery.settingSources = ['user']
+      delete discovery.extraArgs.settings
+    }
     const permission = claudeStructuredPermissionOptions(basis.permissionMode ?? 'ask')
     // --resume fails without a transcript; --session-id collides with an existing one.
     const leafUuid = head && continuesChain ? claudeProviderHandleLeafUuid(head) : null
@@ -211,7 +225,9 @@ export function claudeStructuredLaunchPart(
       }))
     // Fixed homes can be checked before the final account-routing recheck.
     const resumedWithoutRouter =
-      router || followDesktopSelection ? undefined : await resumes(accountHome.path)
+      router || mountedAccount || followDesktopSelection
+        ? undefined
+        : await resumes(accountHome.path)
     // Resolve auth after awaited launch preparation; account routing is rechecked below.
     // Claude's agent runs under the terminal daemon wherever it can.
     const tools = await basis.toolServers(true)
@@ -235,12 +251,9 @@ export function claudeStructuredLaunchPart(
       sources,
       { runtimeOnPath: false }
     )
-    const accountRecipe = await prepareClaudeLaunchAccount(
-      router,
-      baseEnv,
-      accountHome.path,
-      followDesktopSelection
-    )
+    const accountRecipe = mountedAccount
+      ? prepareMountedClaudeLaunchAccount(mountedAccount, baseEnv)
+      : await prepareClaudeLaunchAccount(router, baseEnv, accountHome.path, followDesktopSelection)
     const launchHome = accountRecipe.home
     // Read the config of the account directory the spawn pins, as session acquisition does.
     const launchEnv = { ...baseEnv, ...claudeConfigDirEnvPatch(launchHome, { env: baseEnv }) }
@@ -301,8 +314,10 @@ export function claudeStructuredLaunchPart(
           ? { forkedFromKey: agentSessionProviderHandleKey(head) }
           : {})
       },
-      env: withSessionMcpToolsEnv(baseEnv, delivered),
-      inheritedEnvToDelete: refused.envToDelete,
+      env: withSessionMcpToolsEnv(mountedAccount ? launchEnv : baseEnv, delivered),
+      inheritedEnvToDelete: mountedAccount
+        ? [...refused.envToDelete, ...MOUNTED_CLAUDE_ENV_TO_DELETE]
+        : refused.envToDelete,
       // The agent runtime follows Orca's CLI directory on PATH so another orca cannot shadow it.
       cliRuntimeCommand: command
     }

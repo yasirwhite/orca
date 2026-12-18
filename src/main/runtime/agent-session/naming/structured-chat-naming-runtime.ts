@@ -24,6 +24,8 @@ import { getStructuredAgentSessionHost } from '../../../native-chat/agent-sessio
 import { LOCAL_COMMIT_MESSAGE_HOST_KEY } from '../../../../shared/source-control/ai/generation/commit-message-host-key'
 import type { resolveCommitMessageSettings as resolveTextGenerationParams } from '../../../text-generation/commit-message-text-generation'
 import { resolveGenerationTarget } from '../../../agent-hooks/first-work/first-work-generation-target'
+import { agentSessionAccountHomePath } from '../../../../shared/agent-session/lifecycle/accounts/agent-session-account-home'
+import { isMountedAccountHome } from '../../../agent-session/accounts/mounted-accounts'
 
 type StructuredChatNamingRuntime = {
   resolveWorkspace: (
@@ -67,6 +69,11 @@ export function structuredChatNamingDeps(
         : false
     },
     generate: async (record, firstPrompt, shouldExecute) => {
+      const accountHome = agentSessionAccountHomePath(record.accountHome)
+      // Naming recipes can use another account, so mounted chats keep the seed title.
+      if (accountHome && isMountedAccountHome(accountHome)) {
+        return null
+      }
       // Unsupported execution contexts keep the seed regardless of native naming settings.
       if (record.location.wslDistro !== null) {
         return null

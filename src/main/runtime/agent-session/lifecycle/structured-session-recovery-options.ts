@@ -1,7 +1,9 @@
 import { realpath, stat } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import type { AgentSessionRecord } from '../../../../shared/agent-session/lifecycle/agent-session-record'
+import { agentSessionAccountHomePath } from '../../../../shared/agent-session/lifecycle/accounts/agent-session-account-home'
 import { agentSessionProviderHandleChainHead } from '../../../../shared/agent-session/lifecycle/provider-handles/agent-session-provider-handle'
+import { isMountedAccountHome } from '../../../agent-session/accounts/mounted-accounts'
 import { getClaudeProfileRouter } from '../../../claude-accounts/profiles/routing/claude-profile-installed-router'
 import { findCodexStoreRollout } from '../../../codex/history/rollouts/codex-store-rollout'
 import { agentSessionPinnedLaunchDirectory } from '../records/agent-session-record-launch-directory'
@@ -112,6 +114,10 @@ export async function structuredSessionRecoveryOptions(
     }
     if (assertCurrent) {
       assertCurrent()
+      return { canSwitchAccount: false, transcriptPath }
+    }
+    const home = agentSessionAccountHomePath(record.accountHome)
+    if (home && isMountedAccountHome(home)) {
       return { canSwitchAccount: false, transcriptPath }
     }
     const router = getClaudeProfileRouter()

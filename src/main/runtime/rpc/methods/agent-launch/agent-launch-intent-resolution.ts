@@ -11,11 +11,53 @@ import { assertTerminalLaunchAdmissible } from '../../../../agent-launch/agent-l
 import type { AgentLaunchParams } from '../../../../../shared/rpc-contract/agent-launch/agent-launch-params'
 import { resolveAgentLaunchModeOnHost } from '../../../../agent-launch/agent-launch-mode'
 import { assertTuiAgentLaunchEnabled } from '../../../../agent-launch/disabled-agent-launch-refusal'
+import {
+  mountedAccountById,
+  type MountedAccount
+} from '../../../../agent-session/accounts/mounted-accounts'
+import { LOCAL_EXECUTION_HOST_ID } from '../../../../../shared/execution-host/execution-host'
 
 import type { EarlyAgentLaunchTab } from './agent-launch-tab-publication'
 
 type ResolvedAgentLaunchIntent = Omit<AgentLaunchIntent, 'sessionOptions'> & {
   sessionOptions?: Readonly<NonNullable<AgentLaunchParams['sessionOptions']>>
+}
+
+export function isMountedAgentLaunch(target: AgentLaunchParams['target']): boolean {
+  return target.kind === 'existing' && target.worktree.startsWith('mounted:')
+}
+
+/** The existing CLI passes an opaque selector. Resolve its project using normal host workspace lookup. */
+async function resolveMountedLaunch(
+  params: AgentLaunchParams,
+  runtime: OrcaRuntimeService
+): Promise<{ params: AgentLaunchParams; mountedAccount: MountedAccount } | null> {
+  if (!isMountedAgentLaunch(params.target) || params.target.kind !== 'existing') {
+    return null
+  }
+  const match = /^mounted:([a-z0-9][a-z0-9-]{0,63}):(path:\/[^\0\r\n]*)$/.exec(
+    params.target.worktree
+  )
+  if (!match || match[0] !== params.target.worktree) {
+    throw new Error('Use mounted:<account-id>:path:<absolute project path>.')
+  }
+  if (params.agent !== 'claude' && params.agent !== 'codex') {
+    throw new Error('Mounted accounts require Claude or Codex.')
+  }
+  if (params.surface === 'terminal' || params.reuseTerminal || params.cwd || params.accountEnv) {
+    throw new Error('Mounted accounts require a new structured chat in the selected workspace.')
+  }
+  const workspace = await runtime.showManagedWorktree(match[2], LOCAL_EXECUTION_HOST_ID, {
+    matchFolders: true
+  })
+  return {
+    mountedAccount: await mountedAccountById(match[1], params.agent),
+    params: {
+      ...params,
+      surface: 'chat',
+      target: { kind: 'existing', worktree: `id:${workspace.id}` }
+    }
+  }
 }
 
 /** Resolve the selector once to avoid id:id: prefixes below the executor.
@@ -96,7 +138,11 @@ export async function resolveUnlaunchedIntent(
   runtime: OrcaRuntimeService,
   early: EarlyAgentLaunchTab | null,
   modeOptions: { terminalOnly?: boolean; callerRendersStructured?: boolean } = {}
-): Promise<{ intent: ResolvedAgentLaunchIntent; decidedMode: AgentLaunchModeReceipt }> {
+): Promise<{
+  intent: ResolvedAgentLaunchIntent
+  decidedMode: AgentLaunchModeReceipt
+  mountedAccount?: MountedAccount
+}> {
   // Before any workspace exists; a reused terminal already runs its agent, so only new launches refuse.
   if (!params.reuseTerminal) {
     assertTuiAgentLaunchEnabled(
@@ -104,7 +150,11 @@ export async function resolveUnlaunchedIntent(
       runtime.requireStore().getSettings().disabledTuiAgents
     )
   }
-  const intent = await agentLaunchIntent(params, runtime, early?.paneKey)
+  const mounted = await resolveMountedLaunch(params, runtime)
+  const intent = await agentLaunchIntent(mounted?.params ?? params, runtime, early?.paneKey)
+  if (mounted && intent.target.kind === 'existing' && intent.target.connectionId) {
+    throw new Error('Mounted accounts require a workspace on this host.')
+  }
   await validateReusedTerminal(intent, runtime)
   const preflight = decideAgentLaunchIntentMode({ intent, runtime, ...modeOptions })
   const decidedMode =
@@ -123,6 +173,9 @@ export async function resolveUnlaunchedIntent(
           }
         )
       : preflight
+  if (mounted && decidedMode.mode !== 'structured') {
+    throw new Error('Mounted accounts require a structured chat.')
+  }
   assertTerminalLaunchAdmissible(intent, decidedMode.mode)
-  return { intent, decidedMode }
+  return { intent, decidedMode, ...(mounted ? { mountedAccount: mounted.mountedAccount } : {}) }
 }

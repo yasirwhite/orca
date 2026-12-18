@@ -18,6 +18,7 @@ import { normalizeRuntimePathForComparison } from '../../../../shared/file-acces
 import { normalizeCodexRuntimeSelection } from '../../../codex-accounts/account-management/runtime-selection'
 import { getCompatibleSelectedCodexHomePath } from '../../../ipc/pty/host-env/codex-home'
 import { agentSessionRefusalError } from '../../../../shared/agent-session/failures/agent-session-wire-refusals'
+import { prepareMountedSessionHome, readMountedSessionHome } from './mounted-session-account-home'
 
 export abstract class OrcaRuntimeWithStructuredSessionAccountHome extends OrcaRuntimeWithStructuredSessionCliWriterHost {
   // Single-flight and memoized per host Codex selection so concurrent/repeated non-Codex spawns prepare once.
@@ -86,6 +87,10 @@ export abstract class OrcaRuntimeWithStructuredSessionAccountHome extends OrcaRu
     purpose: 'read' | 'identity' = 'read'
   ): Promise<AgentSessionAccountHome | null> {
     const { provider, location } = record
+    const mountedHome = readMountedSessionHome(record.accountHome)
+    if (mountedHome) {
+      return mountedHome
+    }
     const metadata = structuredAgentRuntimeMetadata(provider)
     // A chat with no conversation yet starts wherever the selection now points (its catalog read).
     const beforeFirstTurn =
@@ -132,6 +137,10 @@ export abstract class OrcaRuntimeWithStructuredSessionAccountHome extends OrcaRu
     launchDirectory: string
   ): Promise<AgentSessionAccountHome | CodexPreparedLaunchAccount | null> {
     const { provider, location } = record
+    const mountedHome = readMountedSessionHome(record.accountHome)
+    if (mountedHome) {
+      return prepareMountedSessionHome(mountedHome, provider)
+    }
     if (!structuredAgentRuntimeMetadata(provider)?.launchFollowsSelection?.()) {
       return null
     }

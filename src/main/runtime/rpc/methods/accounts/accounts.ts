@@ -2,6 +2,7 @@ import { defineMethod, type RpcContext, notShared } from '../../core'
 import { ACCOUNT_SUBSCRIPTION_METHOD } from './account-subscription-method'
 import { ACCOUNT_RENAME_METHODS } from './account-rename-methods'
 import { DATA_ACCOUNT_METHODS } from './data-account-methods'
+import { MOUNTED_ACCOUNT_METHODS } from './mounted-account-methods'
 import { CLAUDE_RESET_GRANT_METHOD } from './claude-reset-grant-method'
 import type { OrcadFeature } from '../../startup/orcad-readiness'
 import { rpcCallerOperationKey } from '../../callers/rpc-caller-identity'
@@ -143,6 +144,7 @@ const ACCOUNT_METHOD_DEFINITIONS = [
     }
   }),
   ...DATA_ACCOUNT_METHODS,
+  ...MOUNTED_ACCOUNT_METHODS,
   defineMethod({
     name: 'accounts.list',
     ...notShared('workspace'),
@@ -273,6 +275,9 @@ const ACCOUNT_METHOD_DEFINITIONS = [
 
 // The desktop's launch-env push and unsubscribes never touch the account services.
 const ACCOUNT_SERVICE_FREE_METHODS: ReadonlySet<string> = new Set([
+  'accounts.mount',
+  'accounts.mountList',
+  'accounts.mountRemove',
   'accounts.setHostLaunchEnv',
   'accounts.unsubscribe'
 ])

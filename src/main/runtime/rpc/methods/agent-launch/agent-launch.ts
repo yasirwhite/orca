@@ -46,7 +46,7 @@ import {
   assertAgentLaunchTargetAuthorized,
   supportsAgentLaunch
 } from './agent-launch-target-authorization'
-import { resolveUnlaunchedIntent } from './agent-launch-intent-resolution'
+import { isMountedAgentLaunch, resolveUnlaunchedIntent } from './agent-launch-intent-resolution'
 import {
   publishEarlyTab,
   withPlacement,
@@ -56,12 +56,16 @@ import { legacyAgentLaunchCreateDedupeOptions } from '../../../workspaces/creati
 import { activeAgentLaunchesFor } from './agent-launch-active'
 
 async function runAgentLaunch(
-  { intent, decidedMode }: Awaited<ReturnType<typeof resolveUnlaunchedIntent>>,
+  { intent, decidedMode, mountedAccount }: Awaited<ReturnType<typeof resolveUnlaunchedIntent>>,
   context: HostLaunchContext,
   view: AgentLaunchView,
   replaySafe?: ReplaySafeLaunch
 ): Promise<AgentLaunchResult> {
   const callerNavigationId = agentLaunchCallerNavigationId(context)
+  const placeResult = (result: AgentLaunchResult) => ({
+    ...withPlacement(result, view),
+    ...(mountedAccount ? { mountedAccountId: mountedAccount.id } : {})
+  })
   const result = await executeAgentLaunch({
     runtime: context.runtime,
     intent,
@@ -74,7 +78,8 @@ async function runAgentLaunch(
       // Workspace creation keeps host-wide chat activation, so the host's other clients open the new workspace on the chat.
       callerNavigationId !== null && intent.target.kind === 'existing',
       replaySafe?.terminalSpawn,
-      view
+      view,
+      mountedAccount
     ),
     workspaces: agentLaunchWorkspaceFactory(context, intent.agent),
     // The tab is shown as it is published, not after a prompt that can take a minute to land.
@@ -85,7 +90,7 @@ async function runAgentLaunch(
         console.warn('[agent-launch] publication bookkeeping failed', error)
       }
       view.early?.surfacePublished(surface)
-      replaySafe?.recordSurface(withPlacement(surface, view))
+      replaySafe?.recordSurface(placeResult(surface))
       await selectLaunchedTab(
         context,
         surface,
@@ -95,7 +100,7 @@ async function runAgentLaunch(
       )
     }
   })
-  return withPlacement(result, view)
+  return placeResult(result)
 }
 
 /** Legacy unnamed launches retain the bounded create dedupe cache; named operations use durable admission. */
@@ -134,7 +139,7 @@ async function executeReplaySafeAgentLaunch(
   fingerprint: string
 ): Promise<AgentLaunchResult> {
   // The tab is the host's first act: admission has a cold cost the user should not watch.
-  const early = await publishEarlyTab(params, context)
+  const early = isMountedAgentLaunch(params.target) ? null : await publishEarlyTab(params, context)
   let admission: Awaited<ReturnType<typeof admitAgentLaunchOperation>>
   try {
     admission = await admitAgentLaunchOperation(context, params, fingerprint, Date.now())

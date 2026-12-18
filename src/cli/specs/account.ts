@@ -4,6 +4,27 @@ import type { CommandSpec } from '../discovery/command-spec'
 // Terminal login lets headless hosts manage accounts without the desktop login UI.
 export const ACCOUNT_COMMAND_SPECS: CommandSpec[] = [
   {
+    path: ['account', 'mount'],
+    summary: 'Register a mounted login without signing in on this host',
+    usage:
+      'orca account mount --kind claude-subscription|claude-api-key|codex --folder <name> [--json]',
+    allowedFlags: [...LOCAL_COMMAND_FLAGS, 'kind', 'folder']
+  },
+  {
+    path: ['account', 'mount-list'],
+    summary: 'List the accounts registered from the login mount',
+    usage: 'orca account mount-list [--json]',
+    allowedFlags: [...LOCAL_COMMAND_FLAGS]
+  },
+  {
+    path: ['account', 'mount-remove'],
+    destructive: true,
+    summary: 'Remove a mounted account registration and private profile',
+    usage: 'orca account mount-remove --folder <name> [--json]',
+    allowedFlags: [...LOCAL_COMMAND_FLAGS, 'folder'],
+    notes: ['Leaves the mounted login in place.']
+  },
+  {
     path: ['account', 'add'],
     summary: 'Add a managed agent account by signing in on this Orca host',
     usage:

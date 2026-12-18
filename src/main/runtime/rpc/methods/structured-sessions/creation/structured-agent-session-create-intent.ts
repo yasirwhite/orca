@@ -17,6 +17,7 @@ export function structuredAgentSessionCreateIntentFingerprint(params: {
   optionsMode?: 'replace-model-selection'
   options?: Readonly<Record<string, string>>
   userConversationName?: string
+  mountedAccountHome?: string
 }): string {
   return computeAgentSessionPayloadFingerprint({
     method: 'agentSession.create',
@@ -30,7 +31,25 @@ export function structuredAgentSessionCreateIntentFingerprint(params: {
       firstMessage: params.firstMessage,
       optionsMode: params.optionsMode,
       options: params.options,
-      userConversationName: params.userConversationName
+      userConversationName: params.userConversationName,
+      ...(params.mountedAccountHome ? { mountedAccountHome: params.mountedAccountHome } : {})
     }
   })
+}
+
+/** An at-rest create's ledger row is keyed by its intent, as a client's create is. */
+export function structuredAgentSessionCreateEnvelope(
+  args: Parameters<typeof structuredAgentSessionCreateIntentFingerprint>[0] & { atRest?: true },
+  mountedAccountHome?: string
+): AgentSessionMutationEnvelope {
+  if (!args.atRest) {
+    return args.envelope
+  }
+  return {
+    ...args.envelope,
+    payloadFingerprint: structuredAgentSessionCreateIntentFingerprint({
+      ...args,
+      ...(mountedAccountHome ? { mountedAccountHome } : {})
+    })
+  }
 }

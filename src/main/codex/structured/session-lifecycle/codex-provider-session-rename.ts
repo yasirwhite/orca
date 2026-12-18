@@ -1,5 +1,6 @@
 import { requireLegacyAgentSessionAccountHome } from '../../../../shared/agent-session/lifecycle/accounts/agent-session-account-home'
 import type { AgentSessionRecord } from '../../../../shared/agent-session/lifecycle/agent-session-record'
+import { mountedAccountForHome } from '../../../agent-session/accounts/mounted-accounts'
 import {
   runCodexAppServerSession,
   type CodexAppServerRpc
@@ -14,6 +15,7 @@ import { agentDrivesSession } from '../../../native-chat/agent-session-wire/prov
 import { CODEX_STRUCTURED_AGENT } from '../launch/codex-structured-agent-definition'
 import { codexStructuredLaunchArgs } from '../launch/codex-structured-launch-args'
 import {
+  codexLaunchAuthSettings,
   resolveCodexStructuredInvocation,
   type CodexStructuredInvocationDeps
 } from '../launch/codex-structured-launch-resolution'
@@ -131,8 +133,12 @@ export async function runCodexProviderAppServer<T>(
   },
   body: (rpc: CodexAppServerRpc, cwd: string) => Promise<T>
 ): Promise<T> {
-  const { codexHome = requireLegacyAgentSessionAccountHome(record.accountHome).path, ...session } =
-    options
+  const recordedHome = requireLegacyAgentSessionAccountHome(record.accountHome).path
+  const { codexHome = recordedHome, ...session } = options
+  const mounted = await mountedAccountForHome(recordedHome, 'codex')
+  if (mounted && codexHome !== recordedHome) {
+    throw new Error('This Codex operation requires the account pinned to the chat.')
+  }
   const cwd = await codexProviderProbeCwd(record, invocation)
   const { command, prefixArgs, environment } = await resolveCodexStructuredInvocation({
     ...invocation,
@@ -145,14 +151,19 @@ export async function runCodexProviderAppServer<T>(
       (entry): entry is [string, string] => entry[1] !== undefined
     )
   )
+  const auth = codexLaunchAuthSettings({ ...env, CODEX_HOME: codexHome }, mounted !== null)
   return runCodexAppServerSession(
     {
       command,
-      args: [...prefixArgs, ...args, ...CODEX_SHORT_LIVED_PROBE_APP_SERVER_ARGS],
+      args: [...prefixArgs, ...args, ...auth.args, ...CODEX_SHORT_LIVED_PROBE_APP_SERVER_ARGS],
       cwd,
       cliPath: command,
-      env: { ...env, CODEX_HOME: codexHome },
-      envToDelete: [NATIVE_CHAT_SCRATCH_DIR_ENV, LEGACY_NATIVE_CHAT_VISUALS_DIR_ENV],
+      env: auth.env,
+      envToDelete: [
+        ...auth.envToDelete,
+        NATIVE_CHAT_SCRATCH_DIR_ENV,
+        LEGACY_NATIVE_CHAT_VISUALS_DIR_ENV
+      ],
       ...session
     },
     (rpc) => body(rpc, cwd)

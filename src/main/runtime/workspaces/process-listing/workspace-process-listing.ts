@@ -26,6 +26,8 @@ import { WorkerAutoReleaseActivity } from '../../orchestration/terminal-authorit
 import type { TabPerson } from '../../../bots/team-share/teammate-rules'
 import { loadWorktreePsHelpers, worktreePsView } from './worktree-ps-viewer'
 import { structuredHostBotChatSweeps } from './structured-host-bot-chat-sweeps'
+import { isLegacyAgentSessionAccountHome } from '../../../../shared/agent-session/lifecycle/accounts/agent-session-account-home'
+import { isMountedAccountHome } from '../../../agent-session/accounts/mounted-accounts'
 
 export abstract class OrcaRuntimeWithGetWorktreePs extends RuntimeChatWorkerEvents {
   protected readonly workerAutoReleaseActivity = new WorkerAutoReleaseActivity(
@@ -260,13 +262,26 @@ export abstract class OrcaRuntimeWithGetWorktreePs extends RuntimeChatWorkerEven
         resolveStructuredAgentLaunchAccountHome: (record, purpose) =>
           this.resolveStructuredAgentLaunchAccountHome(record, purpose),
         // Codex's launch prepares its selected account again, so here it's only read: prepared once.
-        resolveStructuredAgentSwitchAccountHome: (agent, record, permissionMode) =>
-          this.resolveStructuredAgentAccountHome(agent, agent === 'codex' ? 'read' : 'launch', {
-            worktree: `id:${record.location.workspaceId}`,
-            location: record.location,
-            launchDirectory: record.launchDirectory,
-            ...(permissionMode ? { permissionMode } : {})
-          }),
+        resolveStructuredAgentSwitchAccountHome: async (agent, record, permissionMode) => {
+          if (
+            isLegacyAgentSessionAccountHome(record.accountHome) &&
+            isMountedAccountHome(record.accountHome.path)
+          ) {
+            throw new Error(
+              'Start a new chat to change the account or provider for a mounted chat.'
+            )
+          }
+          return this.resolveStructuredAgentAccountHome(
+            agent,
+            agent === 'codex' ? 'read' : 'launch',
+            {
+              worktree: `id:${record.location.workspaceId}`,
+              location: record.location,
+              launchDirectory: record.launchDirectory,
+              ...(permissionMode ? { permissionMode } : {})
+            }
+          )
+        },
         prepareStructuredAgentLaunchAccountHome: (record, launchDirectory) =>
           this.prepareStructuredAgentLaunchAccountHome(record, launchDirectory),
         prepareSelectedCodexHomeForChat: () => this.prepareSelectedCodexHomeForChat(),

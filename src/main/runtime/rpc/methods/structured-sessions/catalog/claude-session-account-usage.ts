@@ -1,10 +1,14 @@
 import { stat } from 'node:fs/promises'
 import { getManagedAccountDisplayName } from '../../../../../../shared/agent-accounts/managed-account-display-names'
 import type { AgentSessionUsageAccount } from '../../../../../../shared/agent-session/lifecycle/accounts/agent-session-account-usage'
-import { requireLegacyAgentSessionAccountHome } from '../../../../../../shared/agent-session/lifecycle/accounts/agent-session-account-home'
+import {
+  agentSessionAccountHomePath,
+  requireLegacyAgentSessionAccountHome
+} from '../../../../../../shared/agent-session/lifecycle/accounts/agent-session-account-home'
 import { getObservedAccountUsage } from '../../../../../../shared/agent-usage/rate-limits/account-usage-observations'
 import { normalizeRuntimePathForLocalPlatform } from '../../../../../../shared/file-access/cross-platform-path'
 import { nativeChatShellEnvironmentPolicy } from '../../../../../../shared/native-chat/settings/native-chat-shell-environment'
+import { mountedAccountForHome } from '../../../../../agent-session/accounts/mounted-accounts'
 import { getClaudeProfileRouter } from '../../../../../claude-accounts/profiles/routing/claude-profile-installed-router'
 import {
   claudeStateFileAsync,
@@ -40,6 +44,29 @@ export const readClaudeAccountUsage: SessionAccountUsageReader = async ({
   runtime,
   signal
 }) => {
+  const recordedHome = agentSessionAccountHomePath(record.accountHome)
+  const mounted = recordedHome ? await mountedAccountForHome(recordedHome, 'claude') : null
+  if (mounted) {
+    const displayName = mounted.id
+    const apiKeyBilling = mounted.kind === 'claude-api-key'
+    return {
+      status: 'ok',
+      account: apiKeyBilling
+        ? { kind: 'billing', method: 'apiKey', displayName }
+        : { kind: 'managed', email: '', displayName },
+      rateLimits: makeClaudeUsageResult(
+        'unavailable',
+        apiKeyBilling
+          ? CLAUDE_NON_SUBSCRIPTION_USAGE_MESSAGE
+          : 'Usage is unavailable for mounted accounts.',
+        {
+          ...(apiKeyBilling ? { apiKeyBilling: true as const } : {}),
+          failureKind: 'usage-unavailable',
+          attemptedSources: []
+        }
+      )
+    }
+  }
   const settings = runtime.requireStore().getSettings()
   const inherited = await createStructuredAgentEnvironmentResolvers({
     prewarm: false,

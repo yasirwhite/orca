@@ -5,6 +5,17 @@ import {
   CLAUDE_RESET_REQUEST_ID_REGEX
 } from '../../agent-usage/rate-limits/claude-reset-grants'
 
+export const MOUNTED_ACCOUNT_KINDS = ['claude-subscription', 'claude-api-key', 'codex'] as const
+export const MountedAccountRegisterParams = lazyZodSchema(() =>
+  z.object({
+    folder: z.string().min(1).max(64),
+    kind: z.enum(MOUNTED_ACCOUNT_KINDS)
+  })
+)
+export const MountedAccountRemoveParams = lazyZodSchema(() =>
+  z.object({ folder: z.string().min(1).max(64) })
+)
+
 export const ManagedDataAccountProviderParams = lazyZodSchema(() =>
   z.object({
     provider: z.enum(['opencode', 'devin'])

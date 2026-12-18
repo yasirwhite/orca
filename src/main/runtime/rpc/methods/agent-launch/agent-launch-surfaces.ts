@@ -36,6 +36,7 @@ import {
   type TerminalSpawnDispatch
 } from '../../../../agent-launch/agent-launch-not-started'
 import { AgentLaunchTabClosedError } from '../../../../../shared/agent-launch/contracts/agent-launch-tab-closed'
+import type { MountedAccount } from '../../../../agent-session/accounts/mounted-accounts'
 import {
   agentLaunchMovesHostWindow,
   agentLaunchTabViewerRule,
@@ -51,7 +52,8 @@ export function agentLaunchSurfaceFactory(
   callerPresentsSurface = false,
   terminalSpawn: TerminalSpawnDispatch = trackTerminalSpawnDispatch(),
   // Read the early pane at spawn: publication and user close can finish after admission.
-  view: AgentLaunchView = { early: null, presentation: undefined }
+  view: AgentLaunchView = { early: null, presentation: undefined },
+  mountedAccount?: MountedAccount
 ): AgentLaunchSurfaceFactory {
   const movesHostWindow = agentLaunchMovesHostWindow(context)
   const { early: earlyTab, presentation } = view
@@ -117,6 +119,7 @@ export function agentLaunchSurfaceFactory(
         },
         worktree: `id:${worktreeId}`,
         agent,
+        ...(mountedAccount ? { mountedAccount } : {}),
         person: callerTabPerson(context.callerScope),
         stampsActsFor: true,
         author: chatAuthorOf(context.callerScope),
@@ -169,6 +172,9 @@ export function agentLaunchSurfaceFactory(
       signal
     }) => {
       assertActive?.()
+      if (mountedAccount) {
+        throw new Error('Mounted accounts require a structured chat.')
+      }
       const launchPreferences = toAgentLaunchPreferences(options, agent)
       const attributedLaunchSource = callerLaunchSource(context, launchSource)
       // Plugin CLI prompts go through the programmatic prompt hook after the agent starts.

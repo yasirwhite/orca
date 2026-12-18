@@ -38,6 +38,7 @@ import type { StructuredAgentId } from '../../../../../../shared/agent-session/l
 import { resolveUncommittedStructuredCreate } from './structured-agent-session-precommit-refusal'
 import { structuredAgentSessionClosedBeforeCreate } from './structured-agent-session-close-before-create'
 import type { ChatTabPlacement } from '../../../../session-tabs/chat/agent-session-tab-layout'
+import type { MountedAccount } from '../../../../../agent-session/accounts/mounted-accounts'
 
 export type PreparedStructuredAgentSessionCreate = {
   host: StructuredAgentSessionHost
@@ -51,7 +52,7 @@ export type PreparedStructuredAgentSessionCreate = {
 }
 
 export { structuredAgentSessionCreateIntentFingerprint } from './structured-agent-session-create-intent'
-import { structuredAgentSessionCreateIntentFingerprint } from './structured-agent-session-create-intent'
+import { structuredAgentSessionCreateEnvelope } from './structured-agent-session-create-intent'
 
 /** Run throwing pre-commit work inside resolveUncommittedStructuredCreate so clients receive a no-effects refusal. */
 export async function prepareStructuredAgentSessionCreateForWorktree(args: {
@@ -61,6 +62,7 @@ export async function prepareStructuredAgentSessionCreateForWorktree(args: {
   envelope: AgentSessionMutationEnvelope
   worktree: string
   agent: StructuredAgentId
+  mountedAccount?: MountedAccount
   caller: StructuredAgentSessionCaller
   forkFrom?: { sessionId: string; throughItemId: string }
   resumeFrom?: StructuredAgentSessionResumeSource
@@ -93,7 +95,7 @@ export async function prepareStructuredAgentSessionCreateForWorktree(args: {
       : undefined)
   // Adoption replay may need the record loaded from disk before source discovery can be skipped.
   let host = args.resumeFrom || args.forkFrom ? await args.ensureHost() : null
-  const resolved = await args.runtime.resolveStructuredAgentSessionCreateIntent({
+  const intent = {
     envelope: args.envelope,
     worktree: args.worktree,
     agent: args.agent,
@@ -101,7 +103,10 @@ export async function prepareStructuredAgentSessionCreateForWorktree(args: {
     structuredAgentCliSourceEvidence,
     ...(args.resumeFrom ? { resumeFrom: args.resumeFrom } : {}),
     ...(args.forkFrom ? { forkFrom: args.forkFrom } : {})
-  })
+  }
+  const resolved = args.mountedAccount
+    ? await args.runtime.resolveStructuredAgentSessionCreateIntent(intent, args.mountedAccount)
+    : await args.runtime.resolveStructuredAgentSessionCreateIntent(intent)
   const attachFingerprint = computeAgentSessionPayloadFingerprint({
     method: 'agentSession.attach',
     sessionId: args.envelope.sessionId,
@@ -281,6 +286,7 @@ export async function createStructuredAgentSessionForWorktree(args: {
   envelope: AgentSessionMutationEnvelope
   worktree: string
   agent: StructuredAgentId
+  mountedAccount?: MountedAccount
   activate: boolean
   optionsMode?: 'replace-model-selection'
   options?: Readonly<Record<string, string>>
@@ -297,10 +303,7 @@ export async function createStructuredAgentSessionForWorktree(args: {
   beforeFirstMessage?: () => void | Promise<void>
   beforeDelivery?: () => boolean
 }): Promise<AgentSessionMutationResult<AgentSessionAttachResult>> {
-  // An at-rest create's ledger row is keyed by its intent, as a client's create is.
-  const envelope = args.atRest
-    ? { ...args.envelope, payloadFingerprint: structuredAgentSessionCreateIntentFingerprint(args) }
-    : args.envelope
+  const envelope = structuredAgentSessionCreateEnvelope(args, args.mountedAccount?.configHome)
   const { signal, beforeDelivery } = args
   // An aborted launch also withdraws the opening message once founding is under way.
   const deliverable = signal
