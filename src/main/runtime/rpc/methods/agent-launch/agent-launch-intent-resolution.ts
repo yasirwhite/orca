@@ -1,3 +1,4 @@
+import { assertCodexLaunchTier } from '../../../../agent-launch/codex-launch-service-tier'
 import { decideAgentLaunchIntentMode } from '../../../../agent-launch/agent-launch-intent-mode'
 /** Resolve selectors and validate terminal reuse without creating a surface. */
 
@@ -154,6 +155,19 @@ export async function resolveUnlaunchedIntent(
   const intent = await agentLaunchIntent(mounted?.params ?? params, runtime, early?.paneKey)
   if (mounted && intent.target.kind === 'existing' && intent.target.connectionId) {
     throw new Error('Mounted accounts require a workspace on this host.')
+  }
+  if (
+    intent.launchSource === 'cli' &&
+    intent.agent === 'codex' &&
+    intent.sessionOptions?.serviceTier &&
+    intent.sessionOptions.model
+  ) {
+    await assertCodexLaunchTier(
+      runtime,
+      intent.sessionOptions.model,
+      intent.sessionOptions.serviceTier,
+      intent.target.kind === 'existing' ? intent.target.worktree : undefined
+    )
   }
   await validateReusedTerminal(intent, runtime)
   const preflight = decideAgentLaunchIntentMode({ intent, runtime, ...modeOptions })
